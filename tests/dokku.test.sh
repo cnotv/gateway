@@ -72,6 +72,8 @@ expect 'it gets its settings, and knows about HTTPS' "it's a \"test\" \$HOME, ht
 expect 'a new push updates it' ok "$(SETTINGS=OTHER=1 deploy 1 2)"
 expect 'the new version answers' 'version 2' "$(visit 1)"
 expect 'a removed setting is gone' ', https' "$(visit 1 cgi-bin/page)"
+expect 'the same image deploys again' ok "$(SETTINGS=GREETING=again deploy 1 2)"
+expect 'with its new settings' 'again, https' "$(visit 1 cgi-bin/page)"
 expect 'a broken push fails' failed "$(deploy 1 broken)"
 expect 'the last good version stays' 'version 2' "$(visit 1)"
 container=$(docker ps --quiet --filter label=com.dokku.app-name=games-pr-1 | head -1)

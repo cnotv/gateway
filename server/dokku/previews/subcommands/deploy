@@ -60,7 +60,11 @@ quietly dokku config:clear --no-restart "$app" < /dev/null
 if ((${#settings[@]} > 0)); then
   quietly dokku config:set --no-restart --encoded "$app" "${settings[@]}" < /dev/null
 fi
-quietly dokku git:load-image "$app" "$image" ||
-  fail "$app did not start. The reason is in Dokku's preview logs on the server."
+start_image() {
+  quietly dokku git:load-image "$app" "$image" && return
+  # Dokku refuses an image it already has, as when a job is run again. The settings may still be new.
+  grep -q 'No changes detected' "$log_file" && quietly dokku ps:rebuild "$app" < /dev/null
+}
+start_image || fail "$app did not start. The reason is in Dokku's preview logs on the server."
 created=false
 echo "$app is running"
