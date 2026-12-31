@@ -1,0 +1,22 @@
+# .github/workflows/test.yml
+name: Checks
+
+on:
+  pull_request:
+  workflow_call:
+
+permissions:
+  contents: read
+
+jobs:
+  checks:
+    uses: cnotv/gateway/.github/workflows/checks.yml@main
+    with:
+      pnpm-version: '9'
+      commands: |
+        [
+          { "name": "lint", "run": "pnpm lint && pnpm lint:css" },
+          { "name": "format", "run": "pnpm format:check" },
+          { "name": "test", "run": "pnpm test:unit" },
+          { "name": "build", "run": "pnpm build && pnpm size" }
+        ]

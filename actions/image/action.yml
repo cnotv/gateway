@@ -1,0 +1,64 @@
+# Builds the project's Docker image, for image.yml and preview.yml.
+name: Image
+description: Builds the project's Docker image, and pushes it when asked
+
+inputs:
+  tag:
+    description: Tag of the image
+    required: true
+  push:
+    description: Push the image to GitHub's registry
+    default: 'false'
+  load:
+    description: Leave the image in the runner's own Docker
+    default: 'false'
+  dockerfile:
+    description: Path of the Dockerfile inside the context
+    default: Dockerfile
+  context:
+    description: Folder the image is built from
+    default: .
+  build-args:
+    description: Build arguments, one NAME=value per line
+    default: ''
+  build-secrets:
+    description: Build secrets, one name=value per line
+    default: ''
+
+outputs:
+  image:
+    description: The image with its tag
+    value: ${{ steps.name.outputs.image }}
+
+runs:
+  using: composite
+  steps:
+    - name: Name the image
+      id: name
+      shell: bash
+      env:
+        TAG: ${{ inputs.tag }}
+      run: echo "image=ghcr.io/${GITHUB_REPOSITORY,,}:$TAG" >> "$GITHUB_OUTPUT"
+    - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
+    - if: inputs.push == 'true'
+      uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4.8.0
+      with:
+        registry: ghcr.io
+        username: ${{ github.actor }}
+        password: ${{ github.token }}
+    - uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
+      with:
+        context: ${{ inputs.context }}
+        file: ${{ inputs.context }}/${{ inputs.dockerfile }}
+        push: ${{ inputs.push }}
+        load: ${{ inputs.load }}
+        tags: ${{ steps.name.outputs.image }}
+        labels: |
+          org.opencontainers.image.source=${{ github.server_url }}/${{ github.repository }}
+          org.opencontainers.image.revision=${{ github.event.pull_request.head.sha || github.sha }}
+        build-args: ${{ inputs.build-args }}
+        secrets: ${{ inputs.build-secrets }}
+        # One manifest per image, so an old release is deleted whole.
+        provenance: false
+        cache-from: type=gha
+        cache-to: type=gha,mode=max,ignore-error=true

@@ -1,0 +1,4 @@
+[plugin]
+description = "Pull request previews, the only thing GitHub's key can manage"
+version = "1.0.0"
+[plugin.config]

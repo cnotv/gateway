@@ -1,0 +1,176 @@
+# Reusable: gives every pull request its own public link through Dokku, scores it with
+# Lighthouse, and deletes it once the pull request is closed.
+# Only runs that cnotv started get a preview, and forks are ignored: a preview runs the pull
+# request's code on the server. Without a domain, or for anyone else with a branch in the
+# repository, such as Dependabot, it only proves that the image builds.
+name: Preview
+
+on:
+  workflow_call:
+    inputs:
+      domain:
+        description: Domain of the previews, such as preview.example.com. Empty deploys nothing.
+        required: false
+        type: string
+        default: ''
+      project:
+        description: Name in the address. The repository's name when empty.
+        required: false
+        type: string
+        default: ''
+      container-port:
+        description: Port the app listens on inside its container
+        required: false
+        type: number
+        default: 3000
+      dockerfile:
+        required: false
+        type: string
+        default: Dockerfile
+      timeout-seconds:
+        description: How long the address may take to answer once the preview runs
+        required: false
+        type: number
+        default: 120
+      lighthouse:
+        required: false
+        type: boolean
+        default: true
+      minimum-performance:
+        description: Lowest accepted score, 0 to 100. 0 reports without failing.
+        required: false
+        type: number
+        default: 0
+      minimum-accessibility:
+        required: false
+        type: number
+        default: 0
+    secrets:
+      preview-host:
+        description: Address of the server that runs server/dokku
+        required: false
+      preview-port:
+        description: Its SSH port for Dokku
+        required: false
+      preview-ssh-key:
+        description: The private key that Dokku knows as github
+        required: false
+      preview-known-hosts:
+        description: The server's line from ssh-keyscan. Without it any server at that address is trusted.
+        required: false
+      settings:
+        description: The preview's environment, one NAME=value per line. Test values only.
+        required: false
+      build-args:
+        required: false
+      build-secrets:
+        required: false
+    outputs:
+      url:
+        description: The preview's public address
+        value: ${{ jobs.preview.outputs.url }}
+
+jobs:
+  preview:
+    if: >-
+      github.event.action != 'closed'
+      && github.event.pull_request.head.repo.full_name == github.repository
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    permissions:
+      contents: read
+      deployments: write
+      pull-requests: read
+    env:
+      # triggering_actor is whoever pressed re-run, while actor stays the one who pushed.
+      DEPLOYS: ${{ inputs.domain != '' && github.actor == 'cnotv' && github.triggering_actor == 'cnotv' }}
+    outputs:
+      url: ${{ steps.deploy.outputs.url }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Get the scripts of this workflow's own version
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          repository: ${{ job.workflow_repository }}
+          ref: ${{ job.workflow_sha }}
+          path: .gateway
+          persist-credentials: false
+      # The image goes straight to the server, so no registry fills up with previews.
+      - id: image
+        uses: ./.gateway/actions/image
+        with:
+          tag: pr-${{ github.event.pull_request.number }}
+          load: ${{ env.DEPLOYS }}
+          dockerfile: ${{ inputs.dockerfile }}
+          build-args: ${{ secrets.build-args }}
+          build-secrets: ${{ secrets.build-secrets }}
+      - if: env.DEPLOYS == 'true'
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: '24'
+      - name: Deploy the preview and wait until it answers
+        id: deploy
+        if: env.DEPLOYS == 'true'
+        env:
+          PREVIEW_HOST: ${{ secrets.preview-host }}
+          PREVIEW_PORT: ${{ secrets.preview-port }}
+          PREVIEW_SSH_KEY: ${{ secrets.preview-ssh-key }}
+          PREVIEW_KNOWN_HOSTS: ${{ secrets.preview-known-hosts }}
+          PROJECT: ${{ inputs.project }}
+          GITHUB_TOKEN: ${{ github.token }}
+          DOMAIN: ${{ inputs.domain }}
+          CONTAINER_PORT: ${{ inputs.container-port }}
+          IMAGE: ${{ steps.image.outputs.image }}
+          SETTINGS: ${{ secrets.settings }}
+          PULL_REQUEST: ${{ github.event.pull_request.number }}
+          HEAD_COMMIT: ${{ github.event.pull_request.head.sha }}
+          TIMEOUT_SECONDS: ${{ inputs.timeout-seconds }}
+        run: node .gateway/scripts/preview-deploy.ts
+
+  lighthouse:
+    needs: preview
+    if: inputs.lighthouse && needs.preview.outputs.url != ''
+    uses: ./.github/workflows/lighthouse.yml
+    permissions:
+      contents: read
+    with:
+      url: ${{ needs.preview.outputs.url }}
+      minimum-performance: ${{ inputs.minimum-performance }}
+      minimum-accessibility: ${{ inputs.minimum-accessibility }}
+
+  # Anyone who can close the pull request may cause this: it only takes a preview away. Dependabot
+  # is left out because its runs get no secrets.
+  delete:
+    if: >-
+      github.event.action == 'closed'
+      && inputs.domain != ''
+      && github.event.pull_request.head.repo.full_name == github.repository
+      && github.actor != 'dependabot[bot]'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: read
+      deployments: write
+    steps:
+      - name: Get the scripts of this workflow's own version
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          repository: ${{ job.workflow_repository }}
+          ref: ${{ job.workflow_sha }}
+          path: .gateway
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: '24'
+      - name: Delete the preview and its link
+        env:
+          PREVIEW_HOST: ${{ secrets.preview-host }}
+          PREVIEW_PORT: ${{ secrets.preview-port }}
+          PREVIEW_SSH_KEY: ${{ secrets.preview-ssh-key }}
+          PREVIEW_KNOWN_HOSTS: ${{ secrets.preview-known-hosts }}
+          PROJECT: ${{ inputs.project }}
+          GITHUB_TOKEN: ${{ github.token }}
+          PULL_REQUEST: ${{ github.event.pull_request.number }}
+        run: node .gateway/scripts/preview-delete.ts

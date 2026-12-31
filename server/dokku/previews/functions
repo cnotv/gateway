@@ -1,0 +1,39 @@
+#!/usr/bin/env bash
+# From here on Dokku's own commands are called for this plugin, not for GitHub's key.
+export NAME=previews SSH_NAME=previews
+# shellcheck source=server/dokku/limits.example
+source /etc/previews-limits
+export log_folder=/var/lib/dokku/data/preview-logs
+log_file=/dev/null
+mkdir -p "$log_folder"
+chmod 700 "$log_folder"
+
+# What goes to standard output or standard error lands in GitHub's log, which anyone can read in a
+# public repository. Dokku's own output says a lot about the server, so it stays here.
+quietly() {
+  "$@" >> "$log_file" 2>&1
+}
+
+fail() {
+  echo "$1" >&2
+  exit 1
+}
+
+preview_app() {
+  [[ $1 =~ ^[a-z0-9]([a-z0-9-]{0,40}[a-z0-9])?$ ]] || fail "'$1' is not a project name"
+  [[ $2 =~ ^[1-9][0-9]{0,8}$ ]] || fail "'$2' is not a pull request number"
+  echo "$1-pr-$2"
+}
+
+list_previews() {
+  dokku --quiet apps:list 2> /dev/null | grep -E -- '-pr-[0-9]+$' || true
+}
+
+app_exists() {
+  list_previews | grep -qx -- "$1"
+}
+
+lock_previews() {
+  exec 9> /tmp/previews.lock
+  flock --wait 900 9 || fail 'Another preview is still being deployed'
+}

@@ -1,0 +1,106 @@
+# gateway
+
+GitHub workflows shared by every project: checks, pull request previews, deploys, Lighthouse and
+cleanup. One copy, so a fix here reaches every project.
+
+| Workflow | What it does |
+| --- | --- |
+| [`checks.yml`](.github/workflows/checks.yml) | Runs a project's lint, tests and build side by side, audits its dependencies, and asks for a rebase when the branch is behind |
+| [`preview.yml`](.github/workflows/preview.yml) | Gives each pull request a public link through [Dokku](https://dokku.com), scores it, and deletes it when it closes |
+| [`deploy.yml`](.github/workflows/deploy.yml) | Builds the image, starts it on the server, checks the site, goes back if it fails, then cleans up |
+| [`lighthouse.yml`](.github/workflows/lighthouse.yml) | Scores any address, with optional minimum scores and README badges |
+| [`cleanup.yml`](.github/workflows/cleanup.yml) | Deletes forgotten previews and old images. `deploy.yml` already calls it |
+| [`image.yml`](.github/workflows/image.yml) | Builds and pushes the Docker image. `deploy.yml` already calls it |
+
+This repository is public, because GitHub does not let a public repository call workflows from a
+private one. **Nothing about a real server belongs here**: no address, port, app list, size or
+setup. Those stay in each project's secrets and in files on the server.
+
+## Add a project
+
+1. Copy [`examples/`](examples) into the project's `.github/workflows/`, then change the commands,
+   the address and the build arguments. The files replace its own deploy, Docker build, test and
+   Lighthouse workflows.
+2. Let the image tag come from the deploy, in `docker-compose.yml`. Without it a deploy stops with a
+   message, because it could not go back to an older version:
+
+   ```yaml
+   image: ghcr.io/owner/my-app:${IMAGE_TAG:-latest}
+   ```
+
+3. For previews, set the variable `PREVIEW_DOMAIN` and the secrets `PREVIEW_HOST`, `PREVIEW_PORT`,
+   `PREVIEW_SSH_KEY` and `PREVIEW_KNOWN_HOSTS`. Until the variable is set, a pull request only proves
+   that the image builds.
+
+An app whose settings live in `.env` passes them as the `env-file` secret, one `NAME='value'` per
+line. It replaces the file on the server; without it, the file there stays as it is.
+
+## Audit
+
+`checks.yml` fails when a dependency the app ships with has a known vulnerability rated high or
+critical. Development tools are left out. A new warning can stop a pull request that did not cause it.
+
+- **Fix it** by updating the package, or with an `overrides` entry when another package holds it back.
+- **A project with many to fix** can start with `audit-level: critical`, or `none`, and tighten it later.
+
+## Previews
+
+Pull request 12 of `my-app` gets `https://my-app-pr-12.preview.example.com`. The link stays the same
+for every push and stops working once the pull request is closed. A preview is public and starts
+empty: give it test settings only, never the live database or its keys.
+
+[`server/dokku`](server/dokku) runs Dokku in a container behind the reverse proxy the server already
+has. Its [previews plugin](server/dokku/previews) decides what GitHub's key can do, which is to
+deploy, delete and list previews, and nothing else in Dokku. It also refuses a new preview when there
+are too many, or when the server is short of memory or disk.
+
+Once, on the server:
+
+1. Copy `server/dokku` there, `.env.example` to `.env` and `limits.example` to `limits`, and fill
+   both in. Then run `docker compose up --detach --build`.
+2. Add the key made for GitHub. Its name must be `github`, because the name `admin` may do anything:
+
+   ```bash
+   docker exec --interactive dokku dokku ssh-keys:add github < github.pub
+   ```
+
+3. In the reverse proxy, send `*.preview.example.com` to the address and port from `.env`, with a
+   wildcard certificate and support for WebSockets. Point the same name at the server in DNS.
+4. Open the SSH port from `.env` in the firewall. GitHub's runners have no fixed address.
+
+## What the public can see
+
+In a public repository anyone can read the logs of GitHub Actions. The scripts print only whether
+something worked. Docker's and Dokku's output and the logs of the apps stay on the server:
+
+- `deploy.log` in the app's folder, for the last deploy
+- `var/lib/dokku/data/preview-logs/` in Dokku's data folder, for the last deploy of each preview
+
+Keep addresses, folders and ports in secrets, not variables: GitHub hides only secrets in a log.
+
+## Who can deploy
+
+Only the GitHub user `cnotv` gets previews and can deploy or roll back. The workflows check both who
+pushed and who pressed re-run.
+
+- **Forks** are ignored: no preview and no image build.
+- **Dependabot, or anyone else with a branch in the repository,** only gets a check that the image
+  builds.
+- **A merge by anyone else** fails the deploy with a message. Start the workflow by hand to deploy it.
+
+## Roll back
+
+Run the project's deploy workflow by hand with the tag of an earlier image, such as `sha-1a2b3c4`.
+It skips the build. The last 10 releases are kept.
+
+## Work on this repository
+
+```bash
+npm ci
+npm run typecheck
+npm test
+tests/deploy.test.sh   # real SSH and containers; needs Docker and sshd
+tests/dokku.test.sh    # a real Dokku and its previews; needs Docker
+```
+
+Projects use `@main`, so a merge here reaches all of them at once.

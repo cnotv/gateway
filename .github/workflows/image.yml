@@ -1,0 +1,62 @@
+# Reusable: builds the project's Docker image and, when asked, pushes it to GitHub's registry.
+name: Image
+
+on:
+  workflow_call:
+    inputs:
+      tag:
+        description: Tag of the image
+        required: true
+        type: string
+      push:
+        description: Off builds the image only to prove that it builds
+        required: false
+        type: boolean
+        default: false
+      dockerfile:
+        required: false
+        type: string
+        default: Dockerfile
+      context:
+        required: false
+        type: string
+        default: .
+    secrets:
+      build-args:
+        description: Build arguments, one NAME=value per line. They stay readable in the image.
+        required: false
+      build-secrets:
+        description: Build secrets, one name=value per line. They never reach the image.
+        required: false
+    outputs:
+      tag:
+        description: The tag that was built
+        value: ${{ jobs.image.outputs.tag }}
+
+jobs:
+  # No permissions here: asking for more than the caller grants stops the whole run, and a caller
+  # that only wants to prove the image builds has no reason to grant packages: write.
+  image:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    outputs:
+      tag: ${{ inputs.tag }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Get the scripts of this workflow's own version
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          repository: ${{ job.workflow_repository }}
+          ref: ${{ job.workflow_sha }}
+          path: .gateway
+          persist-credentials: false
+      - uses: ./.gateway/actions/image
+        with:
+          tag: ${{ inputs.tag }}
+          push: ${{ inputs.push }}
+          dockerfile: ${{ inputs.dockerfile }}
+          context: ${{ inputs.context }}
+          build-args: ${{ secrets.build-args }}
+          build-secrets: ${{ secrets.build-secrets }}

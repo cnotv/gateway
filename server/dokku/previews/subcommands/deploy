@@ -1,0 +1,66 @@
+#!/usr/bin/env bash
+# previews:deploy <project> <pull request> <container port> <image>
+# Standard input: the settings as one base64 line of NAME=value lines, then the image archive.
+set -eo pipefail
+source "$(dirname "$(readlink -f "$0")")/../functions"
+
+app=$(preview_app "$2" "$3")
+port=$4
+image=$5
+[[ $port =~ ^[1-9][0-9]{0,4}$ ]] || fail "'$port' is not a port"
+[[ $image =~ ^[a-z0-9][a-z0-9_./-]*:[A-Za-z0-9_][A-Za-z0-9_.-]*$ ]] || fail "'$image' is not an image name"
+IFS= read -r encoded_settings || fail 'The settings are missing'
+
+settings=()
+while IFS= read -r line || [[ -n $line ]]; do
+  [[ -z $line || $line == \#* ]] && continue
+  name=${line%%=*}
+  [[ $line == *=* && $name =~ ^[A-Za-z_][A-Za-z0-9_]*$ ]] || fail 'Every setting must be a NAME=value line'
+  # Those change how Dokku itself builds and runs the app.
+  [[ $name != DOKKU_* ]] || fail "$name is not a setting of the app"
+  settings+=("$name=$(printf '%s' "${line#*=}" | base64 --wrap=0)")
+done < <(printf '%s' "$encoded_settings" | base64 --decode)
+
+refuse_when_full() {
+  local count memory disk
+  count=$(list_previews | grep -c . || true)
+  if ((count >= MAXIMUM_PREVIEWS)); then
+    fail "The server already runs its maximum of previews. Close another pull request first."
+  fi
+  memory=$(awk '/^MemAvailable:/ { print int($2 / 1024) }' /proc/meminfo)
+  if ((memory < PREVIEW_MEMORY_MB + RESERVED_MEMORY_MB)); then
+    fail "The server has too little free memory for another preview."
+  fi
+  disk=$(df --output=avail --block-size=1M /mnt/dokku | tail -1 | tr -d ' ')
+  if ((disk < RESERVED_DISK_MB)); then
+    fail "The server has too little free disk for another preview."
+  fi
+}
+
+lock_previews
+log_file=$log_folder/$app.log
+: > "$log_file"
+created=false
+if ! app_exists "$app"; then
+  refuse_when_full
+  created=true
+  # A preview that never started must not keep its place.
+  # shellcheck disable=SC2154
+  trap 'status=$?; if [[ $status -ne 0 && $created == true ]]; then quietly dokku --force apps:destroy "$app" < /dev/null || true; fi; exit $status' EXIT
+  quietly dokku apps:create "$app" < /dev/null
+  # Nginx files inside the image would run in Dokku's own nginx.
+  quietly dokku nginx:set "$app" disable-custom-config true < /dev/null
+  # HTTPS ends at the reverse proxy in front, and the app has to know that it was used.
+  # shellcheck disable=SC2016
+  quietly dokku nginx:set "$app" x-forwarded-proto-value '$http_x_forwarded_proto' < /dev/null
+  quietly dokku resource:limit --memory "$PREVIEW_MEMORY_MB" --cpu "$PREVIEW_CPUS" "$app" < /dev/null
+fi
+quietly dokku ports:set "$app" "http:80:$port" < /dev/null
+quietly dokku config:clear --no-restart "$app" < /dev/null
+if ((${#settings[@]} > 0)); then
+  quietly dokku config:set --no-restart --encoded "$app" "${settings[@]}" < /dev/null
+fi
+quietly dokku git:load-image "$app" "$image" ||
+  fail "$app did not start. The reason is in Dokku's preview logs on the server."
+created=false
+echo "$app is running"

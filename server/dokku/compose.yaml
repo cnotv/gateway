@@ -1,0 +1,24 @@
+# Dokku for pull request previews, behind a reverse proxy that is already there. It takes neither
+# port 80 nor 443. The README has the setup.
+name: previews
+services:
+  dokku:
+    build: .
+    container_name: dokku
+    # The network Dokku starts the previews in. On any other it could not reach them.
+    network_mode: bridge
+    environment:
+      DOKKU_HOSTNAME: ${PREVIEW_DOMAIN:?set PREVIEW_DOMAIN in .env}
+      # Where Docker itself finds the data below, for the folders Dokku gives to its containers.
+      DOKKU_HOST_ROOT: ${DOKKU_DATA:?set DOKKU_DATA in .env}/home/dokku
+      DOKKU_LIB_HOST_ROOT: ${DOKKU_DATA}/var/lib/dokku
+    ports:
+      - "${PREVIEW_SSH_PORT:?set PREVIEW_SSH_PORT in .env}:22"
+      # A private address: only the reverse proxy reaches it.
+      - "${PREVIEW_HTTP_BIND:-127.0.0.1}:${PREVIEW_HTTP_PORT:?set PREVIEW_HTTP_PORT in .env}:80"
+    volumes:
+      - ${DOKKU_DATA}:/mnt/dokku
+      - ./limits:/etc/previews-limits:ro
+      - /var/run/docker.sock:/var/run/docker.sock
+    mem_limit: 768m
+    restart: unless-stopped

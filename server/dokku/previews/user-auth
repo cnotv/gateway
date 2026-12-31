@@ -1,0 +1,18 @@
+#!/usr/bin/env bash
+# Runs before every Dokku command. A key can only manage previews, unless its name is admin.
+set -eo pipefail
+
+ssh_name=$2
+command=$3
+
+case "$ssh_name" in
+  # default and dokku: commands typed on the server itself, and Dokku's own scheduled tasks.
+  # previews: what this plugin runs once it has checked the request.
+  admin | default | dokku | previews) exit 0 ;;
+esac
+# A flag in front of the command could name another app.
+[[ -z $DOKKU_APP_NAME ]] || exit 1
+case "$command" in
+  previews:deploy | previews:delete | previews:list) exit 0 ;;
+esac
+exit 1

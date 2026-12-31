@@ -1,0 +1,72 @@
+name: CI
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  # The shared workflows check this repository too, so a change that breaks one fails here first.
+  checks:
+    uses: ./.github/workflows/checks.yml
+    with:
+      commands: |
+        [
+          { "name": "typecheck", "run": "npm run typecheck" },
+          { "name": "test", "run": "npm test" }
+        ]
+
+  lint-workflows:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - run: go install github.com/rhysd/actionlint/cmd/actionlint@v1.7.9
+      - run: ~/go/bin/actionlint
+      # The examples call a test.yml that only the projects have.
+      - run: ~/go/bin/actionlint -ignore 'could not read reusable workflow file' examples/*.yml
+      - run: >-
+          shellcheck --external-sources --exclude SC1091,SC2034,SC2154
+          scripts/*.sh tests/*.sh server/dokku/*.sh
+          server/dokku/previews/user-auth server/dokku/previews/functions server/dokku/previews/subcommands/*
+
+  deploy-test:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - run: command -v sshd || sudo apt-get install --yes --quiet openssh-server
+      - run: sudo mkdir -p /run/sshd
+      - run: tests/deploy.test.sh
+
+  dokku-test:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - run: tests/dokku.test.sh
+
+  image:
+    uses: ./.github/workflows/image.yml
+    with:
+      tag: test
+      context: tests/image
+
+  lighthouse:
+    uses: ./.github/workflows/lighthouse.yml
+    with:
+      url: https://example.com
+      runs: 1

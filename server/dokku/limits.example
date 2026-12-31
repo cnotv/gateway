@@ -1,0 +1,8 @@
+# Copy to limits, which stays on the server. Previews share it with other apps, so keep them
+# small and few. A change counts from the next deploy.
+MAXIMUM_PREVIEWS=3
+PREVIEW_MEMORY_MB=512
+PREVIEW_CPUS=1
+# What must stay free before a new preview may start.
+RESERVED_MEMORY_MB=512
+RESERVED_DISK_MB=3000

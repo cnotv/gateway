@@ -1,0 +1,66 @@
+# .github/workflows/deploy.yml
+name: Deploy to cloud
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+    inputs:
+      image-tag:
+        description: Roll back to this image, such as sha-1a2b3c4. Empty deploys the branch.
+        required: false
+        type: string
+
+# Pushes deploy in the order they arrive, and never stop a deploy half way through.
+concurrency:
+  group: deploy
+  cancel-in-progress: false
+
+jobs:
+  checks:
+    if: ${{ !inputs.image-tag }}
+    uses: ./.github/workflows/test.yml
+    permissions:
+      contents: read
+
+  deploy:
+    needs: checks
+    if: ${{ !cancelled() && (needs.checks.result == 'success' || needs.checks.result == 'skipped') }}
+    uses: cnotv/gateway/.github/workflows/deploy.yml@main
+    permissions:
+      contents: read
+      deployments: write
+      packages: write
+      pull-requests: read
+    with:
+      url: https://app.example.com
+      image-tag: ${{ inputs.image-tag || '' }}
+      preview-domain: ${{ vars.PREVIEW_DOMAIN }}
+    secrets:
+      host: ${{ secrets.DEPLOY_HOST }}
+      username: ${{ secrets.DEPLOY_USERNAME }}
+      ssh-key: ${{ secrets.DEPLOY_SSH_KEY }}
+      port: ${{ secrets.DEPLOY_PORT }}
+      directory: ${{ secrets.DEPLOY_DIRECTORY }}
+      known-hosts: ${{ secrets.DEPLOY_KNOWN_HOSTS }}
+      preview-host: ${{ secrets.PREVIEW_HOST }}
+      preview-port: ${{ secrets.PREVIEW_PORT }}
+      preview-ssh-key: ${{ secrets.PREVIEW_SSH_KEY }}
+      preview-known-hosts: ${{ secrets.PREVIEW_KNOWN_HOSTS }}
+      build-args: |
+        VITE_SENTRY_DSN=${{ secrets.VITE_SENTRY_DSN }}
+        VITE_SENTRY_RELEASE=${{ github.sha }}
+      build-secrets: |
+        sentry_auth_token=${{ secrets.SENTRY_AUTH_TOKEN }}
+        sentry_org=${{ secrets.SENTRY_ORG }}
+        sentry_project=${{ secrets.SENTRY_PROJECT }}
+
+  lighthouse:
+    needs: deploy
+    if: ${{ !cancelled() && needs.deploy.result == 'success' }}
+    uses: cnotv/gateway/.github/workflows/lighthouse.yml@main
+    permissions:
+      contents: write
+    with:
+      url: https://app.example.com
+      publish-badges: true

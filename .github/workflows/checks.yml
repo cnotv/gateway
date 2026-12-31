@@ -1,0 +1,111 @@
+# Reusable: runs a project's own checks side by side, one job per command, and audits its
+# dependencies.
+name: Checks
+
+on:
+  workflow_call:
+    inputs:
+      commands:
+        description: 'JSON list of checks, such as [{"name":"lint","run":"pnpm lint"}]'
+        required: true
+        type: string
+      node-version:
+        required: false
+        type: string
+        default: '24'
+      pnpm-version:
+        description: Only for a project whose package.json has no packageManager field
+        required: false
+        type: string
+        default: ''
+      require-rebase:
+        description: Fail a pull request that is behind its base branch
+        required: false
+        type: boolean
+        default: true
+      audit-level:
+        description: >-
+          Fail on known vulnerabilities this serious or worse in what the app ships with: low,
+          moderate, high or critical. none turns the audit off.
+        required: false
+        type: string
+        default: high
+      timeout-minutes:
+        required: false
+        type: number
+        default: 15
+
+permissions:
+  contents: read
+
+jobs:
+  rebased:
+    if: inputs.require-rebase && github.event_name == 'pull_request'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Check the branch is rebased on its base
+        env:
+          GH_TOKEN: ${{ github.token }}
+          BASE: ${{ github.event.pull_request.base.ref }}
+          HEAD: ${{ github.event.pull_request.head.sha }}
+        run: |
+          behind=$(gh api "repos/$GITHUB_REPOSITORY/compare/$BASE...$HEAD" --jq .behind_by)
+          if [ "$behind" -gt 0 ]; then
+            echo "::error::The branch is $behind commits behind $BASE. Run: git fetch origin $BASE && git rebase origin/$BASE"
+            exit 1
+          fi
+
+  # It reads the lock file only, so nothing is installed. Development tools are left out: they
+  # never reach a visitor, and their warnings would bury the ones that matter.
+  audit:
+    if: inputs.audit-level != 'none'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - if: hashFiles('pnpm-lock.yaml') != ''
+        uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+        with:
+          version: ${{ inputs.pnpm-version }}
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: ${{ inputs.node-version }}
+      - name: Look for known vulnerabilities
+        env:
+          LEVEL: ${{ inputs.audit-level }}
+        run: |
+          if [ -f pnpm-lock.yaml ]; then
+            pnpm audit --prod --audit-level="$LEVEL"
+          else
+            npm audit --omit=dev --audit-level="$LEVEL"
+          fi
+
+  check:
+    name: ${{ matrix.name }}
+    runs-on: ubuntu-latest
+    timeout-minutes: ${{ inputs.timeout-minutes }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include: ${{ fromJSON(inputs.commands) }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - if: hashFiles('pnpm-lock.yaml') != ''
+        uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+        with:
+          version: ${{ inputs.pnpm-version }}
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: ${{ inputs.node-version }}
+          cache: ${{ hashFiles('pnpm-lock.yaml') != '' && 'pnpm' || 'npm' }}
+      - name: Install
+        run: if [ -f pnpm-lock.yaml ]; then pnpm install --frozen-lockfile; else npm ci --no-audit --no-fund; fi
+      - name: ${{ matrix.name }}
+        env:
+          COMMAND: ${{ matrix.run }}
+        run: bash -eo pipefail -c "$COMMAND"

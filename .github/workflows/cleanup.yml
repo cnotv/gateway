@@ -1,0 +1,63 @@
+# Reusable: deletes what piled up. Previews of closed pull requests that were missed, and old
+# images in the registry. It never touches a tag it does not know, such as latest or v1.2.3.
+name: Cleanup
+
+on:
+  workflow_call:
+    inputs:
+      domain:
+        description: Domain of the previews. Empty skips them.
+        required: false
+        type: string
+        default: ''
+      project:
+        description: Name in the address of the previews. The repository's name when empty.
+        required: false
+        type: string
+        default: ''
+      keep-releases:
+        description: How many deployed images stay in the registry to roll back to
+        required: false
+        type: number
+        default: 10
+    secrets:
+      preview-host:
+        required: false
+      preview-port:
+        required: false
+      preview-ssh-key:
+        required: false
+      preview-known-hosts:
+        required: false
+
+jobs:
+  cleanup:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      contents: read
+      deployments: write
+      packages: write
+      pull-requests: read
+    steps:
+      - name: Get the scripts of this workflow's own version
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          repository: ${{ job.workflow_repository }}
+          ref: ${{ job.workflow_sha }}
+          path: .gateway
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: '24'
+      - name: Delete forgotten previews and old images
+        env:
+          PREVIEW_HOST: ${{ secrets.preview-host }}
+          PREVIEW_PORT: ${{ secrets.preview-port }}
+          PREVIEW_SSH_KEY: ${{ secrets.preview-ssh-key }}
+          PREVIEW_KNOWN_HOSTS: ${{ secrets.preview-known-hosts }}
+          PROJECT: ${{ inputs.project }}
+          GITHUB_TOKEN: ${{ github.token }}
+          DOMAIN: ${{ inputs.domain }}
+          KEEP_RELEASES: ${{ inputs.keep-releases }}
+        run: node .gateway/scripts/cleanup.ts

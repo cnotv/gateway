@@ -1,0 +1,186 @@
+# Reusable: builds the image, starts it on the server with Docker Compose, checks the site from
+# outside, goes back to the previous version if that fails, and then cleans up. Give it the tag
+# of an earlier image to roll back by hand. Only cnotv can start it.
+name: Deploy
+
+on:
+  workflow_call:
+    inputs:
+      url:
+        description: Public address that must answer after the deploy
+        required: true
+        type: string
+      image-tag:
+        description: Deploy this existing image, such as sha-1a2b3c4, and build nothing
+        required: false
+        type: string
+        default: ''
+      compose-file:
+        description: Its image must be tagged ${IMAGE_TAG:-latest}
+        required: false
+        type: string
+        default: docker-compose.yml
+      dockerfile:
+        required: false
+        type: string
+        default: Dockerfile
+      ready-timeout-seconds:
+        description: How long the containers may take to become healthy
+        required: false
+        type: number
+        default: 120
+      keep-releases:
+        description: How many deployed images stay in the registry to roll back to
+        required: false
+        type: number
+        default: 10
+      preview-domain:
+        description: Domain of the previews, to delete forgotten ones. Empty skips them.
+        required: false
+        type: string
+        default: ''
+      project:
+        description: Name in the address of the previews. The repository's name when empty.
+        required: false
+        type: string
+        default: ''
+    secrets:
+      host:
+        required: true
+      username:
+        required: true
+      ssh-key:
+        required: true
+      port:
+        required: false
+      known-hosts:
+        description: The server's line from ssh-keyscan. Without it any server at that address is trusted.
+        required: false
+      directory:
+        description: The app's own folder on the server
+        required: true
+      env-file:
+        description: Replaces the .env file next to the compose file. Without it that file stays.
+        required: false
+      build-args:
+        required: false
+      build-secrets:
+        required: false
+      preview-host:
+        required: false
+      preview-port:
+        required: false
+      preview-ssh-key:
+        required: false
+      preview-known-hosts:
+        required: false
+
+jobs:
+  name:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions: {}
+    outputs:
+      tag: ${{ steps.tag.outputs.tag }}
+    steps:
+      # A failure rather than a skip, so a merge by someone else never looks deployed.
+      - name: Refuse a run that cnotv did not start
+        if: github.actor != 'cnotv' || github.triggering_actor != 'cnotv'
+        run: |
+          echo "::error::Only cnotv can deploy. Start this workflow by hand to deploy these changes."
+          exit 1
+      - id: tag
+        env:
+          EXISTING_TAG: ${{ inputs.image-tag }}
+        run: echo "tag=${EXISTING_TAG:-sha-${GITHUB_SHA::7}}" >> "$GITHUB_OUTPUT"
+
+  image:
+    needs: name
+    if: inputs.image-tag == ''
+    uses: ./.github/workflows/image.yml
+    permissions:
+      contents: read
+      packages: write
+    with:
+      tag: ${{ needs.name.outputs.tag }}
+      push: true
+      dockerfile: ${{ inputs.dockerfile }}
+    secrets:
+      build-args: ${{ secrets.build-args }}
+      build-secrets: ${{ secrets.build-secrets }}
+
+  deploy:
+    needs: [name, image]
+    # A roll back skips the build, which would otherwise skip this job as well. The user is checked
+    # again because this job can be re-run without the first one.
+    if: ${{ !cancelled() && github.actor == 'cnotv' && github.triggering_actor == 'cnotv' && needs.name.result == 'success' && (needs.image.result == 'success' || needs.image.result == 'skipped') }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    # A second push waits for the running deploy instead of stopping it half way through.
+    concurrency:
+      group: deploy-${{ github.repository }}
+      cancel-in-progress: false
+    permissions:
+      contents: read
+      packages: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Get the scripts of this workflow's own version
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          repository: ${{ job.workflow_repository }}
+          ref: ${{ job.workflow_sha }}
+          path: .gateway
+          persist-credentials: false
+      - name: Name the image
+        id: name
+        run: echo "image=ghcr.io/${GITHUB_REPOSITORY,,}" >> "$GITHUB_OUTPUT"
+      - name: Deploy, check the site, and go back if it fails
+        env:
+          DEPLOY_HOST: ${{ secrets.host }}
+          DEPLOY_USERNAME: ${{ secrets.username }}
+          DEPLOY_SSH_KEY: ${{ secrets.ssh-key }}
+          DEPLOY_PORT: ${{ secrets.port }}
+          DEPLOY_KNOWN_HOSTS: ${{ secrets.known-hosts }}
+          DEPLOY_DIRECTORY: ${{ secrets.directory }}
+          ENV_FILE: ${{ secrets.env-file }}
+          IMAGE: ${{ steps.name.outputs.image }}
+          IMAGE_TAG: ${{ needs.name.outputs.tag }}
+          COMPOSE_FILE: ${{ inputs.compose-file }}
+          READY_TIMEOUT: ${{ inputs.ready-timeout-seconds }}
+          SITE_URL: ${{ inputs.url }}
+          REGISTRY_USER: ${{ github.actor }}
+          REGISTRY_TOKEN: ${{ github.token }}
+        run: .gateway/scripts/deploy.sh
+      - uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4.8.0
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ github.token }}
+      # Only now, so latest always means the version that is live.
+      - name: Point latest at the version that is live
+        env:
+          IMAGE: ${{ steps.name.outputs.image }}
+          IMAGE_TAG: ${{ needs.name.outputs.tag }}
+        run: docker buildx imagetools create --prefer-index=false --tag "$IMAGE:latest" "$IMAGE:$IMAGE_TAG"
+
+  cleanup:
+    needs: deploy
+    if: ${{ !cancelled() && needs.deploy.result == 'success' }}
+    uses: ./.github/workflows/cleanup.yml
+    permissions:
+      contents: read
+      deployments: write
+      packages: write
+      pull-requests: read
+    with:
+      domain: ${{ inputs.preview-domain }}
+      project: ${{ inputs.project }}
+      keep-releases: ${{ inputs.keep-releases }}
+    secrets:
+      preview-host: ${{ secrets.preview-host }}
+      preview-port: ${{ secrets.preview-port }}
+      preview-ssh-key: ${{ secrets.preview-ssh-key }}
+      preview-known-hosts: ${{ secrets.preview-known-hosts }}

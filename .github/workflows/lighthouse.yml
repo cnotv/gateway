@@ -1,0 +1,96 @@
+# Reusable: scores a public address with Lighthouse. It takes the middle one of several runs.
+name: Lighthouse
+
+on:
+  workflow_call:
+    inputs:
+      url:
+        required: true
+        type: string
+      runs:
+        required: false
+        type: number
+        default: 3
+      minimum-performance:
+        description: Lowest accepted score, 0 to 100. 0 reports without failing.
+        required: false
+        type: number
+        default: 0
+      minimum-accessibility:
+        required: false
+        type: number
+        default: 0
+      minimum-best-practices:
+        required: false
+        type: number
+        default: 0
+      minimum-seo:
+        required: false
+        type: number
+        default: 0
+      publish-badges:
+        description: Write the README badges to the badges branch. The caller grants contents write.
+        required: false
+        type: boolean
+        default: false
+
+jobs:
+  # No permissions here: only a caller that publishes badges grants contents: write.
+  lighthouse:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - name: Get the scripts of this workflow's own version
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          repository: ${{ job.workflow_repository }}
+          ref: ${{ job.workflow_sha }}
+          path: .gateway
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: '24'
+      - name: Run Lighthouse
+        env:
+          TARGET_URL: ${{ inputs.url }}
+          RUNS: ${{ inputs.runs }}
+        run: >-
+          npx --yes @lhci/cli@0.15.1 collect
+          --url="$TARGET_URL" --numberOfRuns="$RUNS"
+          --settings.chromeFlags="--no-sandbox --disable-dev-shm-usage"
+          --settings.maxWaitForFcp=30000 --settings.maxWaitForLoad=45000
+      - name: Report the scores
+        env:
+          TARGET_URL: ${{ inputs.url }}
+          REPORT_DIRECTORY: .lighthouseci
+          BADGE_DIRECTORY: ${{ runner.temp }}/badges/badges
+          MINIMUM_PERFORMANCE: ${{ inputs.minimum-performance }}
+          MINIMUM_ACCESSIBILITY: ${{ inputs.minimum-accessibility }}
+          MINIMUM_BEST_PRACTICES: ${{ inputs.minimum-best-practices }}
+          MINIMUM_SEO: ${{ inputs.minimum-seo }}
+        run: node .gateway/scripts/lighthouse-report.ts
+      - if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: lighthouse
+          path: .lighthouseci/
+          include-hidden-files: true
+          retention-days: 7
+          if-no-files-found: ignore
+      # The main branch is protected, so the badges live on a branch of their own that holds a
+      # single commit, rewritten on every run. A low score is published too.
+      - name: Publish the badges
+        if: inputs.publish-badges && !cancelled()
+        working-directory: ${{ runner.temp }}/badges
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+        run: |
+          git init --quiet --initial-branch badges
+          git config user.name 'github-actions[bot]'
+          git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
+          git add badges
+          git commit --quiet --message 'chore: update Lighthouse badges'
+          credentials=$(printf 'x-access-token:%s' "$GITHUB_TOKEN" | base64 --wrap=0)
+          echo "::add-mask::$credentials"
+          git -c "http.extraheader=AUTHORIZATION: basic $credentials" \
+            push --quiet --force "$GITHUB_SERVER_URL/$GITHUB_REPOSITORY.git" badges
