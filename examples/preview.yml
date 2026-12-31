@@ -17,6 +17,7 @@ jobs:
     permissions:
       contents: read
       deployments: write
+      id-token: write
       pull-requests: read
     with:
       domain: ${{ vars.PREVIEW_DOMAIN }}
@@ -26,6 +27,7 @@ jobs:
       preview-port: ${{ secrets.PREVIEW_PORT }}
       preview-ssh-key: ${{ secrets.PREVIEW_SSH_KEY }}
       preview-known-hosts: ${{ secrets.PREVIEW_KNOWN_HOSTS }}
+      tailscale-client-id: ${{ secrets.TAILSCALE_CLIENT_ID }}
       # Test values only, never the live ones.
       settings: |
         MODE=preview

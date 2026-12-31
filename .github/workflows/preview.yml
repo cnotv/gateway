@@ -58,6 +58,9 @@ on:
       preview-known-hosts:
         description: The server's line from ssh-keyscan. Without it any server at that address is trusted.
         required: false
+      tailscale-client-id:
+        description: Reaches the preview server through Tailscale. Without it, directly.
+        required: false
       settings:
         description: The preview's environment, one NAME=value per line. Test values only.
         required: false
@@ -80,6 +83,7 @@ jobs:
     permissions:
       contents: read
       deployments: write
+      id-token: write
       pull-requests: read
     env:
       # triggering_actor is whoever pressed re-run, while actor stays the one who pushed.
@@ -110,6 +114,12 @@ jobs:
         uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: '24'
+      - name: Join the private network
+        if: env.DEPLOYS == 'true'
+        uses: ./.gateway/actions/tailnet
+        with:
+          client-id: ${{ secrets.tailscale-client-id }}
+          host: ${{ secrets.preview-host }}
       - name: Deploy the preview and wait until it answers
         id: deploy
         if: env.DEPLOYS == 'true'
@@ -153,6 +163,7 @@ jobs:
     permissions:
       contents: read
       deployments: write
+      id-token: write
     steps:
       - name: Get the scripts of this workflow's own version
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -164,6 +175,11 @@ jobs:
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: '24'
+      - name: Join the private network
+        uses: ./.gateway/actions/tailnet
+        with:
+          client-id: ${{ secrets.tailscale-client-id }}
+          host: ${{ secrets.preview-host }}
       - name: Delete the preview and its link
         env:
           PREVIEW_HOST: ${{ secrets.preview-host }}

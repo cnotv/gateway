@@ -66,7 +66,45 @@ Once, on the server:
 
 3. In the reverse proxy, send `*.preview.example.com` to the address and port from `.env`, with a
    wildcard certificate and support for WebSockets. Point the same name at the server in DNS.
-4. Open the SSH port from `.env` in the firewall. GitHub's runners have no fixed address.
+4. Let GitHub reach the SSH port from `.env`, through Tailscale as below. Without Tailscale, open the
+   port in the firewall for everyone, because GitHub's runners have no fixed address.
+
+### Through Tailscale
+
+The jobs join your Tailscale network for a few minutes, so the SSH port stays closed to the internet.
+
+1. On the server, set `PREVIEW_SSH_PORT=127.0.0.1:2200` in `.env`, then offer it to your own network:
+
+   ```bash
+   tailscale serve --bg --tcp=2200 tcp://127.0.0.1:2200
+   ```
+
+2. In Tailscale's access controls, let `tag:ci` reach that port and nothing else. Its default rule lets
+   every device reach every other, so that one has to be limited to your own:
+
+   ```json
+   "tagOwners": { "tag:ci": ["autogroup:admin"] },
+   "hosts": { "previews": "100.64.0.1" },
+   "grants": [
+     { "src": ["autogroup:member"], "dst": ["*"], "ip": ["*"] },
+     { "src": ["tag:ci"], "dst": ["previews"], "ip": ["tcp:2200"] }
+   ],
+   "tests": [
+     { "src": "tag:ci", "accept": ["previews:2200"], "deny": ["previews:22"] }
+   ]
+   ```
+
+3. Under Trust credentials, add an OpenID Connect credential for GitHub with the scope to write auth
+   keys and the tag `tag:ci`. The claims let in only these workflows, and only from your repositories:
+
+   | Field | Value |
+   | --- | --- |
+   | Subject | `repo:owner*` |
+   | `repository_owner_id` | your GitHub user's number, from `https://api.github.com/users/owner` |
+   | `job_workflow_ref` | `cnotv/gateway/.github/workflows/*@refs/heads/main` |
+
+4. In each project, set the secret `TAILSCALE_CLIENT_ID` to its client ID, and `PREVIEW_HOST` to the
+   server's Tailscale address. The workflow that calls these needs `id-token: write`, as in the examples.
 
 ## What the public can see
 
