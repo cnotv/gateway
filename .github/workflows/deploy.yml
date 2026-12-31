@@ -74,6 +74,9 @@ on:
         required: false
       preview-known-hosts:
         required: false
+      tailscale-client-id:
+        description: Reaches the preview server through Tailscale. Without it, directly.
+        required: false
 
 jobs:
   name:
@@ -173,6 +176,7 @@ jobs:
     permissions:
       contents: read
       deployments: write
+      id-token: write
       packages: write
       pull-requests: read
     with:
@@ -184,3 +188,4 @@ jobs:
       preview-port: ${{ secrets.preview-port }}
       preview-ssh-key: ${{ secrets.preview-ssh-key }}
       preview-known-hosts: ${{ secrets.preview-known-hosts }}
+      tailscale-client-id: ${{ secrets.tailscale-client-id }}

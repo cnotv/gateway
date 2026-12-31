@@ -29,6 +29,9 @@ on:
         required: false
       preview-known-hosts:
         required: false
+      tailscale-client-id:
+        description: Reaches the preview server through Tailscale. Without it, directly.
+        required: false
 
 jobs:
   cleanup:
@@ -37,6 +40,7 @@ jobs:
     permissions:
       contents: read
       deployments: write
+      id-token: write
       packages: write
       pull-requests: read
     steps:
@@ -50,6 +54,12 @@ jobs:
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: '24'
+      - name: Join the private network
+        if: inputs.domain != ''
+        uses: ./.gateway/actions/tailnet
+        with:
+          client-id: ${{ secrets.tailscale-client-id }}
+          host: ${{ secrets.preview-host }}
       - name: Delete forgotten previews and old images
         env:
           PREVIEW_HOST: ${{ secrets.preview-host }}
