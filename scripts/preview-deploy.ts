@@ -1,5 +1,5 @@
 import { deployPreview, previewUrl, readProjectName } from './dokku.ts'
-import { createGithubClient, isPullRequestOpen, publishPreviewLink } from './github.ts'
+import { commentPreviewLink, createGithubClient, isPullRequestOpen, publishPreviewLink } from './github.ts'
 import { addToSummary, requireEnvironment, requireInteger, setOutput, wait } from './runtime.ts'
 
 const POLL_MILLISECONDS = Number(process.env.POLL_MILLISECONDS || 5000)
@@ -37,13 +37,12 @@ const publishPreview = async (): Promise<void> => {
   deployPreview(project, pullRequest)
   const deadline = Date.now() + requireInteger('TIMEOUT_SECONDS') * 1000
   await waitForSite(url, deadline)
+  const preview = { repository, pullRequest, commit: requireEnvironment('HEAD_COMMIT'), url }
   await publishPreviewLink(github, {
-    repository,
-    pullRequest,
-    commit: requireEnvironment('HEAD_COMMIT'),
-    url,
+    ...preview,
     logUrl: `${serverUrl}/${repository}/actions/runs/${process.env.GITHUB_RUN_ID ?? ''}`
   })
+  await commentPreviewLink(github, preview)
   setOutput('url', url)
   addToSummary(`### Preview\n\n${url}`)
   process.stdout.write(`Preview ready: ${url}\n`)

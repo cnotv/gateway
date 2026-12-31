@@ -18,7 +18,7 @@ jobs:
       contents: read
       deployments: write
       id-token: write
-      pull-requests: read
+      pull-requests: write
     with:
       domain: ${{ vars.PREVIEW_DOMAIN }}
       container-port: 3000
