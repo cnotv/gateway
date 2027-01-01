@@ -85,9 +85,7 @@ right, with a line to drag between them. Scrolling or opening a page on one side
 other. A project needs nothing for it: each deploy notes the live address on GitHub, so the page appears
 on the first preview after the project's next deploy.
 
-- **How:** a browser lets a page scroll another only when both have the same address. So the preview's
-  server also passes the live site on, and a service worker in [`server/dokku/compare`](server/dokku/compare)
-  answers the left side with it.
+- **How it works,** and what to know before changing it, is in [its own page](docs/journey/before-after.md).
 - **The live site is only read,** without cookies. A page that needs a login shows its login on the left.
 - **Both sides share the browser's storage** and are real visitors, so a room opened on one is joined twice.
 - **Updating the server:** after a change in `server/dokku`, run `git pull` there, then
@@ -182,6 +180,9 @@ Run the project's deploy workflow by hand with the tag of an earlier image, such
 It skips the build. The last 10 releases are kept.
 
 ## Work on this repository
+
+The rules are in [`AGENTS.md`](AGENTS.md), shared with every project through
+[agent-base](https://github.com/cnotv/agent-base). What was learned on the way is in [`docs/`](docs/README.md).
 
 ```bash
 npm ci
