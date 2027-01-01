@@ -98,6 +98,10 @@ Once, on the server:
 4. Let GitHub reach the SSH port from `.env`, through Tailscale as below. Without Tailscale, open the
    port in the firewall for everyone, because GitHub's runners have no fixed address.
 
+The address of a preview that is not there shows [a page](server/dokku/removed) that says so and links
+to the pull request, both worked out from the address. The repository has to have the same name as the
+project. After any change in `server/dokku`, run the command of step 1 on the server again.
+
 ### Through Tailscale
 
 The jobs join your Tailscale network for a few minutes, so the SSH port stays closed to the internet.

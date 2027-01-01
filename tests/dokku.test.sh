@@ -112,3 +112,11 @@ expect 'only the other one is left' 'games-pr-2 ' "$(list)"
 expect 'so is the last one' ok "$(preview delete 2)"
 expect 'no preview is left' '' "$(list)"
 expect 'no image of a preview is left' 0 "$(docker image ls --format '{{.Repository}}' | grep -c '^dokku/games' || true)"
+
+removed() { curl --silent --max-time 5 --header "Host: $1.preview.test" "${@:3}" "http://127.0.0.1:8091$2"; }
+link='https://github.com/cnotv/my-pr-2-games/pull/12'
+expect 'a deleted preview shows a page with its pull request' 1 "$(removed games-pr-1 / | grep -c 'href="https://github.com/cnotv/games/pull/1"')"
+expect 'on any path, and with -pr- in the project name' 1 "$(removed my-pr-2-games-pr-12 '/a/b.js?c=1' | grep -c "href=\"$link\"")"
+expect 'its comparison too' 1 "$(removed my-pr-2-games-pr-12-compare /__compare/ | grep -c "href=\"$link\"")"
+expect 'it never counts as a preview that is up' 404 "$(removed games-pr-1 / --output /dev/null --write-out '%{http_code}')"
+expect 'any other address gets no answer' 000 "$(removed games / --output /dev/null --write-out '%{http_code}' || true)"
