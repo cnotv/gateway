@@ -24,6 +24,13 @@ on:
         required: false
         type: string
         default: Dockerfile
+      server-dockerfile:
+        description: >-
+          Builds a second image, such as the app's own server. Its tag ends in -server, so the
+          compose file names it ${IMAGE_TAG:-latest}-server.
+        required: false
+        type: string
+        default: ''
       ready-timeout-seconds:
         description: How long the containers may take to become healthy
         required: false
@@ -60,7 +67,9 @@ on:
         description: The app's own folder on the server
         required: true
       env-file:
-        description: Replaces the .env file next to the compose file. Without it that file stays.
+        description: >-
+          Replaces the .env file next to the compose file, one NAME='value' per line. A line without
+          a value is left out. Without this secret that file stays.
         required: false
       build-args:
         required: false
@@ -112,11 +121,23 @@ jobs:
       build-args: ${{ secrets.build-args }}
       build-secrets: ${{ secrets.build-secrets }}
 
+  server-image:
+    needs: name
+    if: inputs.image-tag == '' && inputs.server-dockerfile != ''
+    uses: ./.github/workflows/image.yml
+    permissions:
+      contents: read
+      packages: write
+    with:
+      tag: ${{ needs.name.outputs.tag }}-server
+      push: true
+      dockerfile: ${{ inputs.server-dockerfile }}
+
   deploy:
-    needs: [name, image]
+    needs: [name, image, server-image]
     # A roll back skips the build, which would otherwise skip this job as well. The user is checked
     # again because this job can be re-run without the first one.
-    if: ${{ !cancelled() && github.actor == 'cnotv' && github.triggering_actor == 'cnotv' && needs.name.result == 'success' && (needs.image.result == 'success' || needs.image.result == 'skipped') }}
+    if: ${{ !cancelled() && github.actor == 'cnotv' && github.triggering_actor == 'cnotv' && needs.name.result == 'success' && (needs.image.result == 'success' || needs.image.result == 'skipped') && (needs.server-image.result == 'success' || needs.server-image.result == 'skipped') }}
     runs-on: ubuntu-latest
     timeout-minutes: 20
     # A second push waits for the running deploy instead of stopping it half way through.
@@ -152,6 +173,7 @@ jobs:
           IMAGE: ${{ steps.name.outputs.image }}
           IMAGE_TAG: ${{ needs.name.outputs.tag }}
           COMPOSE_FILE: ${{ inputs.compose-file }}
+          KEEP_SERVER_IMAGES: ${{ inputs.server-dockerfile != '' && '6' || '3' }}
           READY_TIMEOUT: ${{ inputs.ready-timeout-seconds }}
           SITE_URL: ${{ inputs.url }}
           REGISTRY_USER: ${{ github.actor }}
@@ -167,7 +189,12 @@ jobs:
         env:
           IMAGE: ${{ steps.name.outputs.image }}
           IMAGE_TAG: ${{ needs.name.outputs.tag }}
-        run: docker buildx imagetools create --prefer-index=false --tag "$IMAGE:latest" "$IMAGE:$IMAGE_TAG"
+          HAS_SERVER_IMAGE: ${{ inputs.server-dockerfile != '' }}
+        run: |
+          docker buildx imagetools create --prefer-index=false --tag "$IMAGE:latest" "$IMAGE:$IMAGE_TAG"
+          if [ "$HAS_SERVER_IMAGE" = true ]; then
+            docker buildx imagetools create --prefer-index=false --tag "$IMAGE:latest-server" "$IMAGE:$IMAGE_TAG-server"
+          fi
 
   cleanup:
     needs: deploy

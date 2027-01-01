@@ -33,7 +33,15 @@ setup. Those stay in each project's secrets and in files on the server.
    that the image builds.
 
 An app whose settings live in `.env` passes them as the `env-file` secret, one `NAME='value'` per
-line. It replaces the file on the server; without it, the file there stays as it is.
+line. It replaces the file on the server; without it, the file there stays as it is. A line whose value
+is empty is left out, so an optional secret nobody set keeps the app's own default.
+
+An app with a server of its own next to the site names that server's Dockerfile in `server-dockerfile`.
+The second image gets the same tag with `-server` at the end:
+
+```yaml
+image: ghcr.io/owner/my-app:${IMAGE_TAG:-latest}-server
+```
 
 ## Secrets
 

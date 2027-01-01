@@ -26,12 +26,35 @@ source "$scripts/ssh.sh"
 [[ $timeout =~ ^[0-9]+$ && $keep =~ ^[1-9][0-9]*$ ]] || fail "The timeout and the images to keep must be numbers"
 [[ -f $COMPOSE_FILE ]] || fail "$COMPOSE_FILE is not in the repository"
 
+# GitHub puts an unset secret in as nothing, and NAME= would replace the app's own default. Only the
+# name is ever printed, never a value.
+readable_settings() {
+  awk -v quote="'" '
+    /^[ \t\r]*(#|$)/ { next }
+    !/^[A-Za-z_][A-Za-z0-9_]*=/ { print "A line of env-file is not NAME=value. A value cannot have a line break." > "/dev/stderr"; exit 1 }
+    {
+      name = substr($0, 1, index($0, "=") - 1)
+      value = substr($0, index($0, "=") + 1)
+      if (value == "" || value == quote quote || value == "\"\"") next
+      inside = substr(value, 2, length(value) - 2)
+      if (substr(value, 1, 1) == quote && (length(value) < 2 || substr(value, length(value)) != quote || index(inside, quote))) {
+        print name " in env-file cannot contain a single quote or a line break" > "/dev/stderr"
+        exit 1
+      }
+      print
+    }'
+}
+settings=
+if [[ -n ${ENV_FILE:-} ]]; then
+  settings=$(readable_settings <<< "$ENV_FILE") || fail "The settings are not usable, so nothing was deployed"
+fi
+
 connect "$DEPLOY_HOST" "${DEPLOY_PORT:-22}" "$DEPLOY_USERNAME" "$DEPLOY_SSH_KEY" "${DEPLOY_KNOWN_HOSTS:-}"
 in_folder="cd '$DEPLOY_DIRECTORY' && umask 077 &&"
 on_server "mkdir -p '$DEPLOY_DIRECTORY' && $in_folder rm -f .env.next && cat > '$COMPOSE_FILE.next'" < "$COMPOSE_FILE"
 on_server "$in_folder cat > server-deploy.sh" < "$scripts/server-deploy.sh"
 if [[ -n ${ENV_FILE:-} ]]; then
-  printf '%s\n' "$ENV_FILE" | on_server "$in_folder cat > .env.next"
+  printf '%s\n' "$settings" | on_server "$in_folder cat > .env.next"
 fi
 
 printf '%s' "$REGISTRY_TOKEN" |
