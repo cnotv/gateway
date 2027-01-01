@@ -168,6 +168,7 @@ as a GIF, because a GIF renders inline from a link and an MP4 shows as a bare on
 
 ### Done checklist
 
-- [ ] A new finding has its page in `docs/journey/` and its line in `docs/README.md`
+- [ ] A new feature or finding has its page in `docs/journey/`, which says how it is built and why, and
+      its line in `docs/README.md`. The README only says how to use it
 - [ ] A changed input, secret or permission is in `examples/` and the README too
 - [ ] A change in `server/dokku` says under "After merging" that the server needs an update

@@ -1,9 +1,9 @@
 # Documentation
 
-The [README](../README.md) says how to use gateway. The pages here say why it works the way it does:
-what was tried, what went wrong, and what to know before changing it.
+The [README](../README.md) says how to use gateway. The pages here are for
+changing it: how each part is built, why it works that way, what was tried and what went wrong.
 
-Every bug fix, wrong turn or answered question gets a section here, in the same pull request that
+Every new feature, bug fix, wrong turn or answered question gets a section here, in the same pull request that
 found it. Extend a page that fits, or add one and list it below.
 
 | Page | What it explains |

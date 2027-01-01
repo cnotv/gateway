@@ -33,6 +33,38 @@ sequenceDiagram
 
 The right side opens its real address, so it never passes through the worker.
 
+## How it is built
+
+What happens, from a deploy to the open page:
+
+1. **A deploy** ends with `scripts/live-site.ts`, which notes the live address on GitHub.
+2. **A preview** starts with `scripts/preview-deploy.ts`. It reads that address and hands it to the
+   server with the image.
+3. **The server** fills the address into `compare.conf` and gives the preview its second address,
+   ending in `-compare`. That is `compare_with` in `server/dokku/previews/functions`.
+4. **The comment** on the pull request gets the link only if the page opens, so a server without this
+   feature changes nothing.
+
+The page itself is plain TypeScript without a framework. It is bundled while the server's image is
+built, so the projects never see it.
+
+| File in `server/dokku/compare` | What it does |
+| --- | --- |
+| `compare.ts` | Opens both sides, and sends one to the page the other went to |
+| `worker.ts`, `live-request.ts` | The service worker that answers the left side with the live site |
+| `scroll-sync.ts` | Keeps both sides at the same place |
+| `slider.ts`, `compare.css` | The line between them, and its one slide on opening |
+
+- **Two sides in one place.** Both iframes fill the whole window, one above the other, so each page
+  has the full width it would have alone. The line only decides where the upper one is cut off.
+- **Matching scrolls.** Every scroll on one side is copied to the other, in pixels. A list inside a page
+  is matched by its name and classes, or else by its order among the scrolling parts.
+- **Following links.** Many apps change their address without telling anyone, so the page checks it four
+  times a second. Only the side last clicked or typed in leads, or two versions that redirect
+  differently would send each other back and forth.
+- **The slide on opening.** The line's position is one CSS value, so the browser animates it. It stops for
+  good when someone takes the line, and never runs for people who ask for less motion.
+
 ## Where the live address comes from
 
 Each deploy notes it on GitHub as a `production` deployment, and the preview reads the latest one.
