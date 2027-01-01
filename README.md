@@ -88,8 +88,6 @@ on the first preview after the project's next deploy.
 - **How it works,** and what to know before changing it, is in [its own page](docs/journey/before-after.md).
 - **The live site is only read,** without cookies. A page that needs a login shows its login on the left.
 - **Both sides share the browser's storage** and are real visitors, so a room opened on one is joined twice.
-- **Updating the server:** after a change in `server/dokku`, run `git pull` there, then
-  `docker compose up --detach --build`. Until then previews work as before, without this page.
 
 ### Set up the server
 
@@ -100,8 +98,8 @@ are too many, or when the server is short of memory or disk.
 
 Once, on the server:
 
-1. Copy `server/dokku` there, `.env.example` to `.env` and `limits.example` to `limits`, and fill
-   both in. Then run `docker compose up --detach --build`.
+1. Clone this repository there. In `server/dokku`, copy `.env.example` to `.env` and `limits.example`
+   to `limits`, and fill both in. Then run `docker compose up --detach --build`.
 2. Add the key made for GitHub. Its name must be `github`, because the name `admin` may do anything:
 
    ```bash
@@ -115,7 +113,16 @@ Once, on the server:
 
 The address of a preview that is not there shows [a page](server/dokku/removed) that says so and links
 to the pull request, both worked out from the address. The repository has to have the same name as the
-project. After any change in `server/dokku`, run the command of step 1 on the server again.
+project.
+
+A merge that changes `server/dokku` updates the server by itself, through
+[`preview-server.yml`](.github/workflows/preview-server.yml), and goes back to the previous version if
+the new one does not start. It can also be started by hand. It needs the `DEPLOY_*` secrets in this
+repository, and `server/dokku` on the server has to be inside a clone of it:
+
+```bash
+scripts/secrets.sh user@server gateway
+```
 
 ### Through Tailscale
 
@@ -190,6 +197,7 @@ npm run typecheck
 npm test
 tests/deploy.test.sh   # real SSH and containers; needs Docker and sshd
 tests/dokku.test.sh    # a real Dokku and its previews; needs Docker
+tests/dokku-update.test.sh  # updates the preview server; needs Docker and sshd
 ```
 
 Projects use `@main`, so a merge here reaches all of them at once.

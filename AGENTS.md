@@ -154,7 +154,7 @@ as a GIF, because a GIF renders inline from a link and an MP4 shows as a bare on
 - **Routes:** none
 - **Verify notes:** `docs/journey/before-after.md` says how to drive the before and after page
 - **Checks:** `npm run typecheck`, `npm test`, `tests/secrets.test.sh`, `tests/deploy.test.sh`,
-  `tests/dokku.test.sh` (a real Dokku, about 12 minutes), and actionlint and shellcheck as in `ci.yml`
+  `tests/dokku.test.sh` (a real Dokku, about 12 minutes), `tests/dokku-update.test.sh`, and actionlint and shellcheck as in `ci.yml`
 - **Docs home:** the README for how to use a workflow, `docs/journey/` for findings, with
   `docs/README.md` as its index
 - **Docs build:** none, GitHub shows the Markdown
@@ -162,7 +162,7 @@ as a GIF, because a GIF renders inline from a link and an MP4 shows as a bare on
 - **Security:** `npm audit`; what the public can see and who can deploy are in the README
 - **Sound export:** none
 - **Glossary:** none
-- **Deploy:** none. After a change in `server/dokku`, the owner updates the server by hand
+- **Deploy:** only the preview server, by `preview-server.yml`, when a merge changes `server/dokku`
 - **Scoped rules:** none
 - **Local skills:** none
 
@@ -171,4 +171,4 @@ as a GIF, because a GIF renders inline from a link and an MP4 shows as a bare on
 - [ ] A new feature or finding has its page in `docs/journey/`, which says how it is built and why, and
       its line in `docs/README.md`. The README only says how to use it
 - [ ] A changed input, secret or permission is in `examples/` and the README too
-- [ ] A change in `server/dokku` says under "After merging" that the server needs an update
+- [ ] A change in `server/dokku` still works when the merge rebuilds Dokku on the server by itself

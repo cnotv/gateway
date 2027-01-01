@@ -82,9 +82,16 @@ is_server_secret() {
   grep -qE "^($OUTDATED_PATTERN|(DEPLOY|PREVIEW)_[A-Z_]+|TAILSCALE_CLIENT_ID)$" <<< "$1"
 }
 
-# A project that never deploys to the server only needs the names for previews.
+# This repository deploys the preview server itself and has no previews. A project that never deploys
+# to the server only needs the names for previews.
 names_for() {
-  if grep -qE "^($OUTDATED_PATTERN|DEPLOY_[A-Z_]+)$" <<< "$1"; then echo "$SERVER_NAMES DEPLOY_DIRECTORY $PREVIEW_NAMES"; else echo "$PREVIEW_NAMES"; fi
+  if [[ $1 == gateway ]]; then
+    echo "$SERVER_NAMES DEPLOY_DIRECTORY"
+  elif grep -qE "^($OUTDATED_PATTERN|DEPLOY_[A-Z_]+)$" <<< "$2"; then
+    echo "$SERVER_NAMES DEPLOY_DIRECTORY $PREVIEW_NAMES"
+  else
+    echo "$PREVIEW_NAMES"
+  fi
 }
 
 outdated_in() {
@@ -113,7 +120,7 @@ report() {
   for project in $projects; do
     names=$(secrets_of "$project")
     local missing='' outdated
-    for name in $(names_for "$names"); do
+    for name in $(names_for "$project" "$names"); do
       contains "$names" "$name" || missing="$missing $name"
     done
     outdated=$(outdated_in "$names" | tr '\n' ' ')
@@ -197,8 +204,10 @@ collect_preview() {
 
 # The folder that the running app was started from, found by the name of its image.
 find_directory() {
-  local folder
-  folder=$(awk -F '\t' -v project="$1" '{ image = $1; sub(/.*\//, "", image); sub(/[:@].*/, "", image); if (image == project && $2 != "") { print $2; exit } }' <<< "$containers")
+  local folder image=$1
+  # Compose names the image it builds after its own project and the service.
+  [[ $1 != gateway ]] || image=previews-dokku
+  folder=$(awk -F '\t' -v project="$image" '{ image = $1; sub(/.*\//, "", image); sub(/[:@].*/, "", image); if (image == project && $2 != "") { print $2; exit } }' <<< "$containers")
   [[ -n $folder ]] || folder=$(ask "Full path of $1's folder on the server (Enter skips it)")
   [[ -z $folder || $folder =~ ^/[A-Za-z0-9._/-]+$ ]] || stop "'$folder' is not a full path"
   echo "$folder"
@@ -225,7 +234,7 @@ update() {
 
   for project in $projects; do
     names=$(secrets_of "$project")
-    wanted=$(names_for "$names")
+    wanted=$(names_for "$project" "$names")
     # A key, its address and its host line belong together, so they are only ever set together.
     for group in "$SERVER_NAMES" DEPLOY_DIRECTORY "$PREVIEW_NAMES"; do
       [[ $wanted == *"$group"* ]] || continue

@@ -38,7 +38,7 @@ case "$*" in
   *'docker port'*) echo 127.0.0.1:2200 ;;
   *ssh-keyscan*) echo '[127.0.0.1]:2200 ssh-ed25519 DOKKUKEY' ;;
   *"cat '/keys/github'"*) echo '-----BEGIN OPENSSH PRIVATE KEY----- preview' ;;
-  *'docker ps'*) printf 'ghcr.io/owner/old-app-server:latest\t/srv/wrong\nghcr.io/owner/old-app:sha-1\t/srv/old-app\n' ;;
+  *'docker ps'*) printf 'ghcr.io/owner/old-app-server:latest\t/srv/wrong\nghcr.io/owner/old-app:sha-1\t/srv/old-app\npreviews-dokku\t/srv/gateway/server/dokku\n' ;;
   *' true') exit 0 ;;
   *) echo "unexpected: $*" >&2; exit 1 ;;
 esac
@@ -91,6 +91,12 @@ rm "$fixture/github/unreadable/unreadable"
 scripts/secrets.sh deployer@server < /dev/null > /dev/null 2>&1
 expect 'the second run asks nothing and removes the rest' no "$(has old-app secrets/HETZNER_HOST)"
 expect 'the report says so, and is copied' 'old-app: all set' "$(head -n 1 "$fixture/clipboard")"
+
+project gateway ''
+printf '\n\nyes\n' | scripts/secrets.sh deployer@server gateway > /dev/null 2>&1
+expect 'this repository gets the folder of the preview server' /srv/gateway/server/dokku "$(value gateway DEPLOY_DIRECTORY)"
+expect 'with its address' 203.0.113.5 "$(value gateway DEPLOY_HOST)"
+expect 'and no secret for previews' no "$(has gateway secrets/PREVIEW_HOST)"
 
 workflow=$fixture/lint
 mkdir "$workflow"
