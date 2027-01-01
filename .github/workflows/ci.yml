@@ -20,7 +20,8 @@ jobs:
       commands: |
         [
           { "name": "typecheck", "run": "npm run typecheck" },
-          { "name": "test", "run": "npm test" }
+          { "name": "test", "run": "npm test" },
+          { "name": "secret-names", "run": "tests/secrets.test.sh" }
         ]
 
   lint-workflows:

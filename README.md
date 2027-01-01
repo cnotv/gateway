@@ -35,6 +35,27 @@ setup. Those stay in each project's secrets and in files on the server.
 An app whose settings live in `.env` passes them as the `env-file` secret, one `NAME='value'` per
 line. It replaces the file on the server; without it, the file there stays as it is.
 
+## Secrets
+
+Every project uses the same names, and `checks.yml` fails when a workflow uses any other. The list is at
+the top of [`scripts/secrets.sh`](scripts/secrets.sh), so a name changes there and nowhere else.
+
+| For | Names |
+| --- | --- |
+| Deploys | `DEPLOY_HOST`, `DEPLOY_PORT`, `DEPLOY_USERNAME`, `DEPLOY_SSH_KEY`, `DEPLOY_KNOWN_HOSTS`, `DEPLOY_DIRECTORY` |
+| Previews | `PREVIEW_HOST`, `PREVIEW_PORT`, `PREVIEW_SSH_KEY`, `PREVIEW_KNOWN_HOSTS`, `TAILSCALE_CLIENT_ID` |
+
+One command sets what is missing in all your projects. It reads the values from the server, asks for the
+few it cannot find, and shows the list before it changes anything on GitHub:
+
+```bash
+bash <(curl -fsSL https://raw.githubusercontent.com/cnotv/gateway/main/scripts/secrets.sh) user@server
+```
+
+It removes an outdated name only once the project's main branch has stopped using it, so run it again
+after a rename. With `report` in place of the server it only prints which names each project has, never a
+value. Name a project after the server to set up one that has no secret yet.
+
 ## Audit
 
 `checks.yml` fails when a dependency the app ships with has a known vulnerability rated high or

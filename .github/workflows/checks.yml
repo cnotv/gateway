@@ -56,6 +56,23 @@ jobs:
             exit 1
           fi
 
+  # Every project names the server secrets alike, so one script can set them all.
+  secrets:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Get the scripts of this workflow's own version
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          repository: ${{ job.workflow_repository }}
+          ref: ${{ job.workflow_sha }}
+          path: .gateway
+          persist-credentials: false
+      - run: .gateway/scripts/secrets.sh lint .github/workflows
+
   # It reads the lock file only, so nothing is installed. Development tools are left out: they
   # never reach a visitor, and their warnings would bury the ones that matter.
   audit:
