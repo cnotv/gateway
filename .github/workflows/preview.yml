@@ -84,7 +84,7 @@ jobs:
       contents: read
       deployments: write
       id-token: write
-      pull-requests: read
+      pull-requests: write
     env:
       # triggering_actor is whoever pressed re-run, while actor stays the one who pushed.
       DEPLOYS: ${{ inputs.domain != '' && github.actor == 'cnotv' && github.triggering_actor == 'cnotv' }}
@@ -164,6 +164,7 @@ jobs:
       contents: read
       deployments: write
       id-token: write
+      pull-requests: write
     steps:
       - name: Get the scripts of this workflow's own version
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1

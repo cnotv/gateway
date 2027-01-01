@@ -3,6 +3,10 @@ import type { HttpRequest } from './types.ts'
 
 const PREVIEW_ENVIRONMENT = 'preview'
 
+// Not shown on GitHub. It tells this comment apart from others that the same bot writes.
+const COMMENT_MARKER = '<!-- gateway-preview -->'
+const COMMENT_AUTHOR = 'github-actions[bot]'
+
 const previewTask = (pullRequest: number): string => `preview-${pullRequest}`
 
 export const createGithubClient = (): HttpRequest =>
@@ -64,4 +68,43 @@ export const publishPreviewLink = async (
     body: { state: 'success', environment_url: preview.url, log_url: preview.logUrl, auto_inactive: false }
   })
   await removePreviewLinks(github, preview.repository, preview.pullRequest, id)
+}
+
+const findPreviewComment = async (
+  github: HttpRequest,
+  repository: string,
+  pullRequest: number
+): Promise<number | undefined> => {
+  const comments = await listAllPages(github, `/repos/${repository}/issues/${pullRequest}/comments`)
+  const comment = comments.find(
+    ({ body, user }) => String(body).startsWith(COMMENT_MARKER) && toRecord(user).login === COMMENT_AUTHOR
+  )
+  return comment && toNumber(comment.id)
+}
+
+/** Writes the preview's comment on the pull request, or updates the one from an earlier push. */
+export const commentPreviewLink = async (
+  github: HttpRequest,
+  preview: { repository: string; pullRequest: number; commit: string; url: string }
+): Promise<void> => {
+  const { repository, pullRequest } = preview
+  const text = `**Preview:** ${preview.url}\n\nShows ${preview.commit}. Each push updates it, and closing the pull request deletes it.`
+  const body = { body: `${COMMENT_MARKER}\n${text}` }
+  const commentId = await findPreviewComment(github, repository, pullRequest)
+  await (commentId === undefined
+    ? expectSuccess(github, 'POST', `/repos/${repository}/issues/${pullRequest}/comments`, { body })
+    : expectSuccess(github, 'PATCH', `/repos/${repository}/issues/comments/${commentId}`, { body }))
+}
+
+/** Replaces the link in the comment, if there is one, because it no longer opens. */
+export const commentPreviewDeleted = async (
+  github: HttpRequest,
+  repository: string,
+  pullRequest: number
+): Promise<void> => {
+  const commentId = await findPreviewComment(github, repository, pullRequest)
+  if (commentId === undefined) return
+  await expectSuccess(github, 'PATCH', `/repos/${repository}/issues/comments/${commentId}`, {
+    body: { body: `${COMMENT_MARKER}\n**Preview:** deleted, because the pull request is closed.` }
+  })
 }

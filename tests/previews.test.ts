@@ -92,7 +92,24 @@ const runScript = async (
 
 const DEPLOYMENTS = '/repos/owner/My.Games/deployments'
 const PACKAGE = '/users/owner/packages/container/my.games'
+const COMMENTS = '/repos/owner/My.Games/issues/12/comments'
+const COMMENT = '/repos/owner/My.Games/issues/comments/8'
 const SITE = 'GET /site/my-games-pr-12.preview.test'
+
+const botComment = { id: 8, body: '<!-- gateway-preview -->\n**Preview:** old', user: { login: 'github-actions[bot]' } }
+// Someone else's comment that quotes the marker must stay as it is.
+const copiedComment = { ...botComment, id: 7, user: { login: 'someone' } }
+
+const answerComments = (comments: unknown[]) => (route: string): Answer | undefined => {
+  if (route.startsWith(`GET ${COMMENTS}`)) return { body: comments }
+  if (route === `POST ${COMMENTS}` || route === `PATCH ${COMMENT}`) return { status: 201 }
+  return undefined
+}
+
+const writtenComments = (calls: Call[]) =>
+  calls
+    .filter(({ route }) => /^(POST|PATCH) .*comments/.test(route))
+    .map(({ route, body }) => ({ route, text: String(JSON.parse(body).body) }))
 
 const answerDeploy = (siteStatuses: number[], pullState = 'open') => (route: string): Answer | undefined => {
   if (route === 'GET /repos/owner/My.Games/pulls/12') return { body: { state: pullState } }
@@ -100,7 +117,7 @@ const answerDeploy = (siteStatuses: number[], pullState = 'open') => (route: str
   if (route === `POST ${DEPLOYMENTS}`) return { status: 201, body: { id: 2 } }
   if (route.startsWith(`GET ${DEPLOYMENTS}?`)) return { body: [{ id: 1 }, { id: 2 }] }
   if (/^(POST|DELETE) .*\/deployments\/\d+/.test(route)) return { status: 201 }
-  return undefined
+  return answerComments([copiedComment])(route)
 }
 
 test('deploys, waits for the address, then links it and removes the older link', async (context) => {
@@ -117,10 +134,27 @@ test('deploys, waits for the address, then links it and removes the older link',
   assert.ok(!routes.includes(`DELETE ${DEPLOYMENTS}/2`))
 })
 
+test('comments the link once, then updates that comment', async (context) => {
+  const first = await startFakeServices(context, answerDeploy([200]))
+  await runScript('preview-deploy.ts', first.origin)
+  const [created, ...others] = writtenComments(first.calls)
+  assert.equal(others.length, 0)
+  assert.equal(created?.route, `POST ${COMMENTS}`)
+  assert.match(created?.text ?? '', /^<!-- gateway-preview -->\n.*https:\/\/my-games-pr-12\.preview\.test\n/)
+
+  const deploy = answerDeploy([200])
+  const second = await startFakeServices(context, (route) =>
+    answerComments([copiedComment, botComment])(route) ?? deploy(route)
+  )
+  await runScript('preview-deploy.ts', second.origin)
+  assert.deepEqual(writtenComments(second.calls).map(({ route }) => route), [`PATCH ${COMMENT}`])
+})
+
 test('fails when Dokku fails, and publishes no link', async (context) => {
   const { calls, origin } = await startFakeServices(context, answerDeploy([200]))
   assert.equal((await runScript('preview-deploy.ts', origin, { isDokkuBroken: true })).code, 1)
   assert.ok(!calls.some(({ route }) => route === `POST ${DEPLOYMENTS}`))
+  assert.deepEqual(writtenComments(calls), [])
 })
 
 test('gives up when the address never answers', async (context) => {
@@ -163,11 +197,16 @@ const deletedImages = (calls: Call[]): string[] =>
   calls.map(({ route }) => /^DELETE .*\/versions\/(\d+)$/.exec(route)?.[1] ?? '').filter(Boolean)
 
 test('deletes the preview and its link', async (context) => {
-  const { calls, origin } = await startFakeServices(context, answerDelete)
+  const { calls, origin } = await startFakeServices(context, (route) =>
+    answerComments([botComment])(route) ?? answerDelete(route)
+  )
   const result = await runScript('preview-delete.ts', origin)
   assert.equal(result.code, 0, result.text)
   assert.deepEqual(result.commands, ['previews:delete my-games 12'])
   assert.ok(calls.some(({ route }) => route === `DELETE ${DEPLOYMENTS}/1`))
+  const [updated] = writtenComments(calls)
+  assert.equal(updated?.route, `PATCH ${COMMENT}`)
+  assert.doesNotMatch(updated?.text ?? '', /https/)
 })
 
 test('sweeps forgotten previews and old images, and keeps what is in use', async (context) => {

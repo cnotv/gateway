@@ -46,8 +46,9 @@ critical. Development tools are left out. A new warning can stop a pull request 
 ## Previews
 
 Pull request 12 of `my-app` gets `https://my-app-pr-12.preview.example.com`. The link stays the same
-for every push and stops working once the pull request is closed. A preview is public and starts
-empty: give it test settings only, never the live database or its keys.
+for every push and stops working once the pull request is closed. The workflow writes it in one comment
+on the pull request, which needs `pull-requests: write` in the project's own workflow. A preview is
+public and starts empty: give it test settings only, never the live database or its keys.
 
 [`server/dokku`](server/dokku) runs Dokku in a container behind the reverse proxy the server already
 has. Its [previews plugin](server/dokku/previews) decides what GitHub's key can do, which is to
