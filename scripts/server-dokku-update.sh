@@ -12,8 +12,9 @@ is_ready() {
 
 # Called as a condition, where set -e does nothing, so every step says what happens when it fails.
 start_dokku() {
-  # Built first: until the new image is there, the running Dokku stays as it is.
-  docker compose build || return 1
+  # Built first: until the new image is there, the running Dokku stays as it is. The attestation
+  # holds the time of the build, which would make every image a new one and restart Dokku for nothing.
+  BUILDX_NO_DEFAULT_ATTESTATIONS=1 docker compose build || return 1
   # A preview that is being deployed right now gets to finish. As dokku, because a lock that
   # belongs to root would shut the previews plugin out.
   docker exec --user dokku dokku flock --wait 900 /tmp/previews.lock true || true
