@@ -88,8 +88,6 @@ on the first preview after the project's next deploy.
 - **How it works,** and what to know before changing it, is in [its own page](docs/journey/before-after.md).
 - **The live site is only read,** without cookies. A page that needs a login shows its login on the left.
 - **Both sides share the browser's storage** and are real visitors, so a room opened on one is joined twice.
-- **Updating the server:** after a change in `server/dokku`, run `git pull` there, then
-  `docker compose up --detach --build`. Until then previews work as before, without this page.
 
 ### Set up the server
 

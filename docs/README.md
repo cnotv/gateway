@@ -9,3 +9,4 @@ found it. Extend a page that fits, or add one and list it below.
 | Page | What it explains |
 | --- | --- |
 | [Before and after](journey/before-after.md) | How a preview shows the live site next to the pull request, and how to test it |
+| [Updating the preview server](journey/preview-server-update.md) | How a merge reaches Dokku on the server, and how it goes back |
