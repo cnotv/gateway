@@ -1,0 +1,45 @@
+# Rebuilds Dokku on the preview server, only when a merge changes its files. Start it by hand to
+# do the same at any time.
+name: Update the preview server
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - server/dokku/**
+      # Copied by hand once and then kept on the server, so a change here has nothing to update.
+      - '!server/dokku/*.example'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+# A second update waits instead of stopping the first one half way through.
+concurrency:
+  group: preview-server
+  cancel-in-progress: false
+
+jobs:
+  update:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      # A failure rather than a skip, so a merge by someone else never looks deployed. A branch
+      # other than main could hold anything.
+      - name: Refuse a run that cnotv did not start from main
+        if: github.actor != 'cnotv' || github.triggering_actor != 'cnotv' || github.ref != 'refs/heads/main'
+        run: |
+          echo "::error::Only cnotv can update the preview server, and only from main."
+          exit 1
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Update Dokku, and go back if it does not start
+        env:
+          DEPLOY_HOST: ${{ secrets.DEPLOY_HOST }}
+          DEPLOY_PORT: ${{ secrets.DEPLOY_PORT }}
+          DEPLOY_USERNAME: ${{ secrets.DEPLOY_USERNAME }}
+          DEPLOY_SSH_KEY: ${{ secrets.DEPLOY_SSH_KEY }}
+          DEPLOY_KNOWN_HOSTS: ${{ secrets.DEPLOY_KNOWN_HOSTS }}
+          DEPLOY_DIRECTORY: ${{ secrets.DEPLOY_DIRECTORY }}
+        run: scripts/dokku-update.sh "$GITHUB_SHA"
