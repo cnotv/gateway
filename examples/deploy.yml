@@ -36,7 +36,7 @@ jobs:
     with:
       url: https://app.example.com
       image-tag: ${{ inputs.image-tag || '' }}
-      preview-domain: ${{ vars.PREVIEW_DOMAIN }}
+      preview-domain: preview.example.com
     secrets:
       host: ${{ secrets.DEPLOY_HOST }}
       username: ${{ secrets.DEPLOY_USERNAME }}

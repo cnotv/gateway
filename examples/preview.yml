@@ -20,7 +20,7 @@ jobs:
       id-token: write
       pull-requests: write
     with:
-      domain: ${{ vars.PREVIEW_DOMAIN }}
+      domain: preview.example.com
       container-port: 3000
     secrets:
       preview-host: ${{ secrets.PREVIEW_HOST }}

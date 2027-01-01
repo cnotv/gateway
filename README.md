@@ -28,9 +28,8 @@ setup. Those stay in each project's secrets and in files on the server.
    image: ghcr.io/owner/my-app:${IMAGE_TAG:-latest}
    ```
 
-3. For previews, set the variable `PREVIEW_DOMAIN` and the secrets `PREVIEW_HOST`, `PREVIEW_PORT`,
-   `PREVIEW_SSH_KEY` and `PREVIEW_KNOWN_HOSTS`. Until the variable is set, a pull request only proves
-   that the image builds.
+3. Write the domain of the previews in both `preview.yml` and `deploy.yml`, and run the command under
+   [Secrets](#secrets). Without a domain, a pull request only proves that the image builds.
 
 An app whose settings live in `.env` passes them as the `env-file` secret, one `NAME='value'` per
 line. It replaces the file on the server; without it, the file there stays as it is. A line whose value
