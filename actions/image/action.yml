@@ -60,5 +60,6 @@ runs:
         secrets: ${{ inputs.build-secrets }}
         # One manifest per image, so an old release is deleted whole.
         provenance: false
-        cache-from: type=gha
-        cache-to: type=gha,mode=max,ignore-error=true
+        # Each Dockerfile has its own cache, or two images would keep replacing each other's.
+        cache-from: type=gha,scope=${{ inputs.dockerfile }}
+        cache-to: type=gha,mode=max,ignore-error=true,scope=${{ inputs.dockerfile }}

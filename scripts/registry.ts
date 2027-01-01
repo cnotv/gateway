@@ -2,6 +2,7 @@ import { expectSuccess, listAllPages, runInOrder, toList, toNumber, toRecord, to
 import type { HttpRequest, PackageVersion, RegistryCleanupRules } from './types.ts'
 
 const RELEASE_TAG = /^(sha-)?[0-9a-f]{7,40}$/
+const SERVER_RELEASE_TAG = /^sha-[0-9a-f]{7,40}-server$/
 
 const isEveryTag = (version: PackageVersion, matches: (tag: string) => boolean): boolean =>
   version.tags.length > 0 && version.tags.every(matches)
@@ -15,9 +16,11 @@ export const chooseVersionsToDelete = (
   rules: RegistryCleanupRules
 ): PackageVersion[] => {
   const newestFirst = versions.toSorted((left, right) => right.createdAt.localeCompare(left.createdAt))
-  const oldReleases = newestFirst
-    .filter((version) => isEveryTag(version, (tag) => RELEASE_TAG.test(tag)))
-    .slice(rules.keepReleases)
+  const oldReleases = [RELEASE_TAG, SERVER_RELEASE_TAG].flatMap((releaseTag) =>
+    newestFirst
+      .filter((version) => isEveryTag(version, (tag) => releaseTag.test(tag)))
+      .slice(rules.keepReleases)
+  )
   const untagged = newestFirst.filter(
     (version) =>
       version.tags.length === 0 &&

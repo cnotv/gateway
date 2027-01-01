@@ -55,6 +55,7 @@ name: $app
 services:
   website:
     image: $image:\${IMAGE_TAG:-latest}
+    build: .
     init: true
     environment:
       GREETING: \${GREETING:-none}
@@ -87,6 +88,11 @@ expect 'a version that crashes fails' failed "$(ENV_FILE='GREETING=wrong' deploy
 expect 'the previous version is back' sha-0000002 "$(page)"
 expect 'and so are its settings' 'hello there' "$(greeting)"
 
+expect 'a setting with a quote inside is refused' failed "$(ENV_FILE="GREETING='it's'" deploy sha-0000001)"
+expect 'its value is not printed' 0 "$(grep -c "it's" "$work/log")"
+expect 'a setting over two lines is refused' failed "$(ENV_FILE=$'GREETING=one\ntwo' deploy sha-0000001)"
+expect 'nothing was deployed' sha-0000002 "$(page)"
+
 expect 'a version that does not answer fails' failed "$(deploy sha-0000004)"
 expect 'the previous version is back again' sha-0000002 "$(page)"
 
@@ -95,6 +101,9 @@ expect 'the live version stays' sha-0000002 "$(page)"
 
 expect 'a third good version deploys' deployed "$(deploy sha-0000005)"
 expect 'only the newest images stay on the server' 2 "$(docker image ls "$image" --format '{{.Tag}}' | wc -l)"
+
+expect 'empty settings deploy' deployed "$(ENV_FILE=$'GREETING=\'\'\nOTHER=\nLAST=1' deploy sha-0000005)"
+expect 'a setting without a value leaves the default' none "$(greeting)"
 
 sed -i "s/:\${IMAGE_TAG:-latest}/:latest/" docker-compose.yml
 expect 'a compose file that ignores the tag fails' failed "$(deploy sha-0000001)"

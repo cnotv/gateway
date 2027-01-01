@@ -19,6 +19,15 @@ test('keeps the newest releases and deletes the older ones', () => {
   assert.deepEqual(chosenIds([version(1, ['sha-aaaaaaa']), version(2, ['sha-bbbbbbb']), version(3, ['a'.repeat(40)])]), [1])
 })
 
+test('counts the images of a project\'s own server apart from the site', () => {
+  const versions = [1, 2, 3].flatMap((day) => [
+    version(day, [`sha-${day}aaaaaa`]),
+    version(day + 10, [`sha-${day}aaaaaa-server`], day)
+  ])
+  assert.deepEqual(chosenIds(versions), [1, 11])
+  assert.deepEqual(chosenIds([version(1, ['sha-aaaaaaa-server', 'latest-server'])], { keepReleases: 0 }), [])
+})
+
 test('never deletes a version that also has a tag it does not know', () => {
   const versions = [version(1, ['sha-aaaaaaa', 'latest']), version(2, ['v1.2.3']), version(3, ['v2', 'sha-ccccccc'])]
   assert.deepEqual(chosenIds(versions, { keepReleases: 0 }), [])
