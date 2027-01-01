@@ -1,0 +1,15 @@
+<!doctype html>
+<title>VERSION</title>
+<style>
+  body { height: 2000px; }
+  .live { height: 3000px; }
+  .list { height: 200px; overflow-y: auto; }
+  .list div { height: 900px; }
+</style>
+<body class="VERSION">
+  <a href="/scroll.html?second">Second page</a>
+  <div class="list"><div>List</div></div>
+  <script>
+    navigator.serviceWorker.register('/sw.js')
+  </script>
+</body>

@@ -37,3 +37,21 @@ lock_previews() {
   exec 9> /tmp/previews.lock
   flock --wait 900 9 || fail 'Another preview is still being deployed'
 }
+
+# Shows the live site next to the preview, at an address of its own. There the app has not been
+# opened before, so its service worker cannot answer for the page.
+compare_with() {
+  local app=$1 live_site=$2 domain folder resolver
+  domain=$(dokku domains:report --global --domains-global-vhosts 2> /dev/null)
+  folder=$DOKKU_ROOT/$app/nginx.conf.d
+  # nginx does not read the machine's own list of name servers.
+  resolver=$(awk '$1 == "nameserver" && $2 ~ /^[0-9.]+$/ { print $2; exit }' /etc/resolv.conf)
+  if [[ -z $live_site || -z $domain || -z $resolver ]]; then
+    rm -f "$folder/compare.conf"
+    return
+  fi
+  mkdir -p "$folder"
+  sed -e "s|LIVE_SITE|$live_site|" -e "s|RESOLVER|$resolver|" \
+    "$(dirname "${BASH_SOURCE[0]}")/compare.conf" > "$folder/compare.conf"
+  quietly dokku domains:add "$app" "$app-compare.$domain" < /dev/null
+}

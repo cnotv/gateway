@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 # Talks to the previews plugin of server/dokku:
-#   preview-server.sh deploy <pull request>    the image is $IMAGE, its settings are $SETTINGS
+#   preview-server.sh deploy <pull request>    the image is $IMAGE, its settings are $SETTINGS,
+#                                              and $LIVE_SITE is what to compare it with, if any
 #   preview-server.sh delete <pull request>
 #   preview-server.sh list
 set -euo pipefail
@@ -17,7 +18,7 @@ case "$1" in
       printf '%s' "${SETTINGS:-}" | base64 --wrap=0
       echo
       docker image save "$IMAGE"
-    } | on_server "previews:deploy $PROJECT $2 $CONTAINER_PORT $IMAGE"
+    } | on_server "previews:deploy $PROJECT $2 $CONTAINER_PORT $IMAGE${LIVE_SITE:+ $LIVE_SITE}"
     ;;
   delete) on_server "previews:delete $PROJECT $2" < /dev/null ;;
   list) on_server previews:list < /dev/null ;;

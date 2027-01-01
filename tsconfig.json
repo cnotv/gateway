@@ -11,5 +11,6 @@
     "skipLibCheck": true,
     "types": ["node"]
   },
-  "include": ["scripts", "tests"]
+  "include": ["scripts", "tests"],
+  "exclude": ["tests/compare.browser.ts"]
 }

@@ -14,12 +14,19 @@ export const readProjectName = (): string =>
 export const previewUrl = (project: string, pullRequest: number, domain: string): string =>
   `https://${project}-pr-${pullRequest}.${domain}`
 
-const runOnPreviewServer = (project: string, action: string[]): void => {
-  execFileSync(PREVIEW_SERVER, action, { stdio: 'inherit', env: { ...process.env, PROJECT: project } })
+/** Where the preview is shown next to the live site. */
+export const compareUrl = (project: string, pullRequest: number, domain: string): string =>
+  `https://${project}-pr-${pullRequest}-compare.${domain}/__compare/`
+
+const runOnPreviewServer = (project: string, action: string[], settings: Record<string, string> = {}): void => {
+  execFileSync(PREVIEW_SERVER, action, {
+    stdio: 'inherit',
+    env: { ...process.env, ...settings, PROJECT: project }
+  })
 }
 
-export const deployPreview = (project: string, pullRequest: number): void =>
-  runOnPreviewServer(project, ['deploy', String(pullRequest)])
+export const deployPreview = (project: string, pullRequest: number, liveSite: string): void =>
+  runOnPreviewServer(project, ['deploy', String(pullRequest)], { LIVE_SITE: liveSite })
 
 export const deletePreview = (project: string, pullRequest: number): void =>
   runOnPreviewServer(project, ['delete', String(pullRequest)])

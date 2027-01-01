@@ -1,5 +1,6 @@
 #!/usr/bin/env bash
-# previews:deploy <project> <pull request> <container port> <image>
+# previews:deploy <project> <pull request> <container port> <image> [<live site>]
+# With the address of the live site, the preview also gets a before and after page.
 # Standard input: the settings as one base64 line of NAME=value lines, then the image archive.
 set -eo pipefail
 source "$(dirname "$(readlink -f "$0")")/../functions"
@@ -7,8 +8,10 @@ source "$(dirname "$(readlink -f "$0")")/../functions"
 app=$(preview_app "$2" "$3")
 port=$4
 image=$5
+live_site=$6
 [[ $port =~ ^[1-9][0-9]{0,4}$ ]] || fail "'$port' is not a port"
 [[ $image =~ ^[a-z0-9][a-z0-9_./-]*:[A-Za-z0-9_][A-Za-z0-9_.-]*$ ]] || fail "'$image' is not an image name"
+[[ -z $live_site || $live_site =~ ^https?://[a-z0-9.-]+(:[0-9]{1,5})?$ ]] || fail "'$live_site' is not the address of a site"
 IFS= read -r encoded_settings || fail 'The settings are missing'
 
 settings=()
@@ -60,6 +63,7 @@ quietly dokku config:clear --no-restart "$app" < /dev/null
 if ((${#settings[@]} > 0)); then
   quietly dokku config:set --no-restart --encoded "$app" "${settings[@]}" < /dev/null
 fi
+compare_with "$app" "$live_site"
 start_image() {
   quietly dokku git:load-image "$app" "$image" && return
   # Dokku refuses an image it already has, as when a job is run again. The settings may still be new.

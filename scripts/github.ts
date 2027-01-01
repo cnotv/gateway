@@ -1,7 +1,9 @@
-import { createHttpClient, expectSuccess, listAllPages, requireEnvironment, runInOrder, toNumber, toRecord } from './runtime.ts'
+import { createHttpClient, expectSuccess, listAllPages, requireEnvironment, runInOrder, toList, toNumber, toRecord, toText } from './runtime.ts'
 import type { HttpRequest } from './types.ts'
 
 const PREVIEW_ENVIRONMENT = 'preview'
+const LIVE_ENVIRONMENT = 'production'
+const LIVE_TASK = 'live'
 
 // Not shown on GitHub. It tells this comment apart from others that the same bot writes.
 const COMMENT_MARKER = '<!-- gateway-preview -->'
@@ -70,6 +72,43 @@ export const publishPreviewLink = async (
   await removePreviewLinks(github, preview.repository, preview.pullRequest, id)
 }
 
+/** Remembers on GitHub where the project is live, so a preview can be compared with it. */
+export const recordLiveSite = async (
+  github: HttpRequest,
+  live: { repository: string; commit: string; url: string }
+): Promise<void> => {
+  const deployments = `/repos/${live.repository}/deployments`
+  const deployment = toRecord(
+    await expectSuccess(github, 'POST', deployments, {
+      body: {
+        ref: live.commit,
+        task: LIVE_TASK,
+        environment: LIVE_ENVIRONMENT,
+        description: 'Live site',
+        auto_merge: false,
+        required_contexts: [],
+        production_environment: true
+      }
+    })
+  )
+  await expectSuccess(github, 'POST', `${deployments}/${toNumber(deployment.id)}/statuses`, {
+    body: { state: 'success', environment_url: live.url }
+  })
+}
+
+/** The address of the live site, or nothing when the project was not deployed since it is recorded. */
+export const findLiveSite = async (github: HttpRequest, repository: string): Promise<string> => {
+  const deployments = `/repos/${repository}/deployments`
+  const [latest] = toList(
+    await expectSuccess(github, 'GET', `${deployments}?environment=${LIVE_ENVIRONMENT}&task=${LIVE_TASK}&per_page=1`)
+  )
+  if (!latest) return ''
+  const statuses = toList(await expectSuccess(github, 'GET', `${deployments}/${toNumber(latest.id)}/statuses`))
+  const url = statuses.map((status) => toText(status.environment_url)).find((address) => URL.canParse(address))
+  // The recorded address may be a health check, such as /api/health.
+  return url ? new URL(url).origin : ''
+}
+
 const findPreviewComment = async (
   github: HttpRequest,
   repository: string,
@@ -85,10 +124,11 @@ const findPreviewComment = async (
 /** Writes the preview's comment on the pull request, or updates the one from an earlier push. */
 export const commentPreviewLink = async (
   github: HttpRequest,
-  preview: { repository: string; pullRequest: number; commit: string; url: string }
+  preview: { repository: string; pullRequest: number; commit: string; url: string; compareUrl: string }
 ): Promise<void> => {
   const { repository, pullRequest } = preview
-  const text = `**Preview:** ${preview.url}\n\nShows ${preview.commit}. Each push updates it, and closing the pull request deletes it.`
+  const comparison = preview.compareUrl && `**Before and after:** ${preview.compareUrl}\n\n`
+  const text = `**Preview:** ${preview.url}\n\n${comparison}Shows ${preview.commit}. Each push updates it, and closing the pull request deletes it.`
   const body = { body: `${COMMENT_MARKER}\n${text}` }
   const commentId = await findPreviewComment(github, repository, pullRequest)
   await (commentId === undefined

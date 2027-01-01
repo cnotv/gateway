@@ -1,0 +1,11 @@
+# Documentation
+
+The [README](../README.md) says how to use gateway. The pages here are for
+changing it: how each part is built, why it works that way, what was tried and what went wrong.
+
+Every new feature, bug fix, wrong turn or answered question gets a section here, in the same pull request that
+found it. Extend a page that fits, or add one and list it below.
+
+| Page | What it explains |
+| --- | --- |
+| [Before and after](journey/before-after.md) | How a preview shows the live site next to the pull request, and how to test it |
