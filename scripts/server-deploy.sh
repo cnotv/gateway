@@ -65,12 +65,13 @@ start_new_version() {
     return 1
   fi
   rm -f .images
+  # A service that can also be built, for local use, is pulled like the others: the sources are not here.
   docker login "$registry" --username "$registry_user" --password-stdin >> deploy.log 2>&1 || return 1
-  docker compose --file "$compose_file" pull --ignore-buildable >> deploy.log 2>&1
+  docker compose --file "$compose_file" pull >> deploy.log 2>&1
   pulled=$?
   docker logout "$registry" >> deploy.log 2>&1 || true
   [ "$pulled" -eq 0 ] || return 1
-  docker compose --file "$compose_file" up --detach --remove-orphans --wait --wait-timeout "$timeout" \
+  docker compose --file "$compose_file" up --detach --no-build --remove-orphans --wait --wait-timeout "$timeout" \
     >> deploy.log 2>&1
 }
 

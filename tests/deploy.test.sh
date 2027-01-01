@@ -55,6 +55,7 @@ name: $app
 services:
   website:
     image: $image:\${IMAGE_TAG:-latest}
+    build: .
     init: true
     environment:
       GREETING: \${GREETING:-none}
