@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Runs the real Dokku of server/dokku and manages previews on it over SSH, with GitHub's
-# restricted key. It needs Docker, root through sudo, and the free ports 3022 and 8091.
+# restricted key. It needs Docker, root through sudo, Chrome, and the free ports 3022 and 8091.
 set -euo pipefail
 
 root=$(cd "$(dirname "$0")/.." && pwd)
@@ -15,6 +15,7 @@ clean_up() {
   status=$?
   if [[ $status -ne 0 ]]; then tail -20 "$work/log"; $sudo bash -c "tail -n 40 $work/data/var/lib/dokku/data/preview-logs/*" || true; fi
   if [[ -n ${KEEP:-} ]]; then return; fi
+  docker rm --force gateway-live >/dev/null 2>&1 || true
   docker ps --all --quiet --filter label=dokku | xargs -r docker rm --force >/dev/null 2>&1 || true
   "${compose[@]}" down >/dev/null 2>&1 || true
   $sudo rm -rf "$work"
@@ -53,11 +54,12 @@ PREVIEW_KNOWN_HOSTS=$(ssh-keyscan -p 3022 -t ed25519 127.0.0.1 2>/dev/null)
 # shellcheck disable=SC2016
 page='#!/bin/sh\necho\necho "$GREETING, $HTTP_X_FORWARDED_PROTO"'
 printf '%b\n' "$page" > "$work/page" && chmod +x "$work/page"
+cp "$root"/tests/site/* "$work/"
 build() {
   local command='["httpd", "-f", "-p", "3000", "-h", "/www"]'
   [[ $1 != broken ]] || command='["false"]'
-  printf 'FROM busybox:1.37\nRUN mkdir -p /www/cgi-bin && echo version %s > /www/index.html\nCOPY page /www/cgi-bin/page\nEXPOSE 3000\nCMD %s\n' "$1" "$command" > "$work/Dockerfile"
-  tar -C "$work" -cf - Dockerfile page | docker build --quiet --tag "gateway-games:$1" - >/dev/null
+  printf 'FROM busybox:1.37\nRUN mkdir -p /www/cgi-bin && echo version %s > /www/index.html\nCOPY page /www/cgi-bin/page\nCOPY scroll.html sw.js /www/\nRUN sed -i s/VERSION/%s/ /www/scroll.html\nEXPOSE 3000\nCMD %s\n' "$1" "$1" "$command" > "$work/Dockerfile"
+  tar -C "$work" -cf - Dockerfile page scroll.html sw.js | docker build --quiet --tag "gateway-games:$1" - >/dev/null
 }
 
 preview() { "$root/scripts/preview-server.sh" "$@" 2>&1 | tee -a "$work/public" >"$work/log" && echo ok || echo failed; }
@@ -74,6 +76,22 @@ expect 'the new version answers' 'version 2' "$(visit 1)"
 expect 'a removed setting is gone' ', https' "$(visit 1 cgi-bin/page)"
 expect 'the same image deploys again' ok "$(SETTINGS=GREETING=again deploy 1 2)"
 expect 'with its new settings' 'again, https' "$(visit 1 cgi-bin/page)"
+compare() { curl --silent --max-time 10 --header 'Host: games-pr-1-compare.preview.test' "${@:2}" "http://127.0.0.1:8091/__compare/$1"; }
+build live
+docker run --detach --name gateway-live gateway-games:live >/dev/null
+live=http://$(docker inspect --format '{{.NetworkSettings.Networks.bridge.IPAddress}}' gateway-live):3000
+expect 'a preview can be compared with the live site' ok "$(LIVE_SITE=$live deploy 1 2)"
+expect 'the page opens' 1 "$(compare '' | grep -c '<title>Before and after</title>')"
+expect 'the live site answers under it' 'version live' "$(compare live/)"
+expect 'the preview keeps its own address' 'version 2' "$(visit 1)"
+expect 'nothing is written to the live site' 403 "$(compare live/ --request POST --output /dev/null --write-out '%{http_code}')"
+COMPARE_HOST=games-pr-1-compare.preview.test COMPARE_PORT=8091 node "$root/tests/compare.browser.ts"
+expect 'a live site is found by its name' ok "$(LIVE_SITE=https://example.com deploy 1 2)"
+expect 'and answers' 1 "$(compare live/ | grep -c '<title>Example Domain</title>')"
+expect 'anything but an address is refused' failed "$(LIVE_SITE='https://example.com;}' deploy 1 2)"
+expect 'without a live site there is no page' ok "$(deploy 1 2)"
+expect 'so the app answers there' 0 "$(compare '' | grep -c '<title>Before and after</title>' || true)"
+
 expect 'a broken push fails' failed "$(deploy 1 broken)"
 expect 'the last good version stays' 'version 2' "$(visit 1)"
 container=$(docker ps --quiet --filter label=com.dokku.app-name=games-pr-1 | head -1)

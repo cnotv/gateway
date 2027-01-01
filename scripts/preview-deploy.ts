@@ -1,5 +1,5 @@
-import { deployPreview, previewUrl, readProjectName } from './dokku.ts'
-import { commentPreviewLink, createGithubClient, isPullRequestOpen, publishPreviewLink } from './github.ts'
+import { compareUrl, deployPreview, previewUrl, readProjectName } from './dokku.ts'
+import { commentPreviewLink, createGithubClient, findLiveSite, isPullRequestOpen, publishPreviewLink } from './github.ts'
 import { addToSummary, requireEnvironment, requireInteger, setOutput, wait } from './runtime.ts'
 
 const POLL_MILLISECONDS = Number(process.env.POLL_MILLISECONDS || 5000)
@@ -19,6 +19,12 @@ const waitForSite = async (url: string, deadline: number): Promise<void> => {
   return waitForSite(url, deadline)
 }
 
+// The server may run an older version of server/dokku, without the page.
+const findComparison = async (url: string): Promise<string> =>
+  fetch(url, { signal: AbortSignal.timeout(10_000) })
+    .then(async (response) => (response.ok && (await response.text()).includes('<title>Before and after</title>') ? url : ''))
+    .catch(() => '')
+
 const publishPreview = async (): Promise<void> => {
   const repository = requireEnvironment('GITHUB_REPOSITORY')
   const pullRequest = requireInteger('PULL_REQUEST')
@@ -33,8 +39,10 @@ const publishPreview = async (): Promise<void> => {
   }
 
   const project = readProjectName()
-  const url = previewUrl(project, pullRequest, requireEnvironment('DOMAIN'))
-  deployPreview(project, pullRequest)
+  const domain = requireEnvironment('DOMAIN')
+  const liveSite = await findLiveSite(github, repository)
+  const url = previewUrl(project, pullRequest, domain)
+  deployPreview(project, pullRequest, liveSite)
   const deadline = Date.now() + requireInteger('TIMEOUT_SECONDS') * 1000
   await waitForSite(url, deadline)
   const preview = { repository, pullRequest, commit: requireEnvironment('HEAD_COMMIT'), url }
@@ -42,9 +50,10 @@ const publishPreview = async (): Promise<void> => {
     ...preview,
     logUrl: `${serverUrl}/${repository}/actions/runs/${process.env.GITHUB_RUN_ID ?? ''}`
   })
-  await commentPreviewLink(github, preview)
+  const comparison = liveSite && (await findComparison(compareUrl(project, pullRequest, domain)))
+  await commentPreviewLink(github, { ...preview, compareUrl: comparison })
   setOutput('url', url)
-  addToSummary(`### Preview\n\n${url}`)
+  addToSummary(`### Preview\n\n${url}${comparison && `\n\nBefore and after: ${comparison}`}`)
   process.stdout.write(`Preview ready: ${url}\n`)
 }
 

@@ -79,6 +79,8 @@ const runScript = async (
       CONTAINER_PORT: '3000',
       PULL_REQUEST: '12',
       HEAD_COMMIT: 'abc',
+      GITHUB_SHA: 'abc',
+      SITE_URL: 'https://games.test/api/health',
       TIMEOUT_SECONDS: '1',
       POLL_MILLISECONDS: '20',
       KEEP_RELEASES: '1'
@@ -95,6 +97,8 @@ const PACKAGE = '/users/owner/packages/container/my.games'
 const COMMENTS = '/repos/owner/My.Games/issues/12/comments'
 const COMMENT = '/repos/owner/My.Games/issues/comments/8'
 const SITE = 'GET /site/my-games-pr-12.preview.test'
+const COMPARISON = 'GET /site/my-games-pr-12-compare.preview.test/__compare/'
+const LIVE = `${DEPLOYMENTS}?environment=production&task=live`
 
 const botComment = { id: 8, body: '<!-- gateway-preview -->\n**Preview:** old', user: { login: 'github-actions[bot]' } }
 // Someone else's comment that quotes the marker must stay as it is.
@@ -115,6 +119,7 @@ const answerDeploy = (siteStatuses: number[], pullState = 'open') => (route: str
   if (route === 'GET /repos/owner/My.Games/pulls/12') return { body: { state: pullState } }
   if (route === SITE) return { status: siteStatuses.shift() ?? 502 }
   if (route === `POST ${DEPLOYMENTS}`) return { status: 201, body: { id: 2 } }
+  if (route.startsWith(`GET ${LIVE}`)) return { body: [] }
   if (route.startsWith(`GET ${DEPLOYMENTS}?`)) return { body: [{ id: 1 }, { id: 2 }] }
   if (/^(POST|DELETE) .*\/deployments\/\d+/.test(route)) return { status: 201 }
   return answerComments([copiedComment])(route)
@@ -148,6 +153,40 @@ test('comments the link once, then updates that comment', async (context) => {
   )
   await runScript('preview-deploy.ts', second.origin)
   assert.deepEqual(writtenComments(second.calls).map(({ route }) => route), [`PATCH ${COMMENT}`])
+})
+
+const answerWithLiveSite = (comparison: Answer) => {
+  const deploy = answerDeploy([200])
+  return (route: string): Answer | undefined => {
+    if (route.startsWith(`GET ${LIVE}`)) return { body: [{ id: 5 }] }
+    if (route === `GET ${DEPLOYMENTS}/5/statuses`) {
+      return { body: [{ environment_url: '' }, { environment_url: 'https://games.test/api/health' }] }
+    }
+    return route === COMPARISON ? comparison : deploy(route)
+  }
+}
+
+test('compares the preview with the live site, and links that too', async (context) => {
+  const page = { body: '<title>Before and after</title>' }
+  const { calls, origin } = await startFakeServices(context, answerWithLiveSite(page))
+  const result = await runScript('preview-deploy.ts', origin)
+  assert.equal(result.code, 0, result.text)
+  assert.match(result.commands[0] ?? '', / https:\/\/games\.test$/)
+  assert.match(writtenComments(calls)[0]?.text ?? '', /https:\/\/my-games-pr-12-compare\.preview\.test\/__compare\/\n/)
+})
+
+test('leaves that link out while the server cannot show the page yet', async (context) => {
+  const { calls, origin } = await startFakeServices(context, answerWithLiveSite({ body: 'version 1' }))
+  assert.equal((await runScript('preview-deploy.ts', origin)).code, 0)
+  assert.doesNotMatch(writtenComments(calls)[0]?.text ?? '', /compare/)
+})
+
+test('notes where the project is live', async (context) => {
+  const { calls, origin } = await startFakeServices(context, answerDeploy([]))
+  const result = await runScript('live-site.ts', origin)
+  assert.equal(result.code, 0, result.text)
+  const status = calls.find(({ route }) => route === `POST ${DEPLOYMENTS}/2/statuses`)
+  assert.equal(JSON.parse(status?.body ?? '{}').environment_url, 'https://games.test/api/health')
 })
 
 test('fails when Dokku fails, and publishes no link', async (context) => {

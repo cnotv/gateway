@@ -78,6 +78,23 @@ for every push and stops working once the pull request is closed. The workflow w
 on the pull request, which needs `pull-requests: write` in the project's own workflow. A preview is
 public and starts empty: give it test settings only, never the live database or its keys.
 
+### Before and after
+
+The same comment links a second page, which shows the live site on the left and the pull request on the
+right, with a line to drag between them. Scrolling or opening a page on one side does the same on the
+other. A project needs nothing for it: each deploy notes the live address on GitHub, so the page appears
+on the first preview after the project's next deploy.
+
+- **How:** a browser lets a page scroll another only when both have the same address. So the preview's
+  server also passes the live site on, and a service worker in [`server/dokku/compare`](server/dokku/compare)
+  answers the left side with it.
+- **The live site is only read,** without cookies. A page that needs a login shows its login on the left.
+- **Both sides share the browser's storage** and are real visitors, so a room opened on one is joined twice.
+- **Updating the server:** after a change in `server/dokku`, run `git pull` there, then
+  `docker compose up --detach --build`. Until then previews work as before, without this page.
+
+### Set up the server
+
 [`server/dokku`](server/dokku) runs Dokku in a container behind the reverse proxy the server already
 has. Its [previews plugin](server/dokku/previews) decides what GitHub's key can do, which is to
 deploy, delete and list previews, and nothing else in Dokku. It also refuses a new preview when there

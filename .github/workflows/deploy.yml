@@ -146,6 +146,7 @@ jobs:
       cancel-in-progress: false
     permissions:
       contents: read
+      deployments: write
       packages: write
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -195,6 +196,16 @@ jobs:
           if [ "$HAS_SERVER_IMAGE" = true ]; then
             docker buildx imagetools create --prefer-index=false --tag "$IMAGE:latest-server" "$IMAGE:$IMAGE_TAG-server"
           fi
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: '24'
+      # The site is live by now, whether or not GitHub takes this note.
+      - name: Note the live address for the before and after page of previews
+        continue-on-error: true
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+          SITE_URL: ${{ inputs.url }}
+        run: node .gateway/scripts/live-site.ts
 
   cleanup:
     needs: deploy
