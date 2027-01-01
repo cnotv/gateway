@@ -1,0 +1,33 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <meta name="color-scheme" content="light dark">
+    <title>Preview removed: <!--#echo var="project" --> #<!--#echo var="pull_request" --></title>
+    <style>
+      body {
+        display: grid;
+        place-content: center;
+        gap: 1rem;
+        min-height: 100svh;
+        margin: 0;
+        padding: 1.5rem;
+        box-sizing: border-box;
+        font: 1rem/1.5 system-ui, sans-serif;
+        text-align: center;
+        text-wrap: balance;
+      }
+      h1, p { margin: 0; overflow-wrap: anywhere; }
+      h1 { font-size: 1.75rem; line-height: 1.2; }
+      p { max-width: 34rem; }
+      small { opacity: 0.75; }
+    </style>
+  </head>
+  <body>
+    <h1>This preview was removed</h1>
+    <p>Previews are deleted when their pull request closes.</p>
+    <p><a href="https://github.com/cnotv/<!--#echo var="project" -->/pull/<!--#echo var="pull_request" -->">Open pull request <!--#echo var="pull_request" --> of <!--#echo var="project" --></a></p>
+    <p><small>If it is still open, its preview may not be ready yet.</small></p>
+  </body>
+</html>
