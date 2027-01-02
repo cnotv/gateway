@@ -74,7 +74,9 @@ export const expectSuccess = async (
   const result = await request(method, path, options.body)
   const isAccepted = (result.status >= 200 && result.status < 300) || options.accept?.includes(result.status)
   if (!isAccepted) {
-    const message = toText(toRecord(result.body).message) || 'no message'
+    const answer = toRecord(result.body)
+    // GitHub explains an error in message, Bugsink in detail.
+    const message = toText(answer.message) || toText(answer.detail) || 'no message'
     throw new Error(`${method} ${path} answered ${result.status}: ${message}`)
   }
   return result.body

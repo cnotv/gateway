@@ -1,0 +1,75 @@
+# Umami counts visits and Bugsink collects errors, for every project on one server. The README has
+# the setup. The limits keep both from taking the memory of the apps next to them.
+name: insights
+services:
+  public:
+    image: nginx:1.29-alpine
+    volumes:
+      - ./public.conf:/etc/nginx/conf.d/default.conf:ro
+    ports:
+      # An address the reverse proxy reaches and the internet does not.
+      - "${INSIGHTS_BIND:-127.0.0.1}:${PUBLIC_PORT:?set PUBLIC_PORT in .env}:80"
+    mem_limit: 64m
+    restart: unless-stopped
+
+  bugsink:
+    image: bugsink/bugsink:2.7.4
+    environment:
+      SECRET_KEY: ${BUGSINK_SECRET:?set BUGSINK_SECRET in .env}
+      # Only used at the first start, as name:password.
+      CREATE_SUPERUSER: ${BUGSINK_ADMIN:?set BUGSINK_ADMIN in .env}
+      # Tailscale encrypts the way there, so it needs no certificate.
+      BASE_URL: http://${PRIVATE_HOST:?set PRIVATE_HOST in .env}:${BUGSINK_PORT:?set BUGSINK_PORT in .env}
+      PORT: "8000"
+      USER_REGISTRATION: CB_ADMINS
+      TEAM_CREATION: CB_ADMINS
+      # Anybody can send errors to a public site's address, so what is kept has an end.
+      MAX_RETENTION_EVENT_COUNT: "50000"
+      MAX_EVENT_AGE_DAYS: "90"
+      MAX_STORED_FILE_BYTES: "2000000000"
+    volumes:
+      - bugsink:/data
+    ports:
+      - "127.0.0.1:${BUGSINK_PORT}:8000"
+    mem_limit: 640m
+    restart: unless-stopped
+
+  umami:
+    image: umamisoftware/umami:3.5.1
+    environment:
+      DATABASE_URL: postgresql://umami:${UMAMI_DATABASE_PASSWORD:?set UMAMI_DATABASE_PASSWORD in .env}@umami-database:5432/umami
+      APP_SECRET: ${UMAMI_SECRET:?set UMAMI_SECRET in .env}
+      DISABLE_TELEMETRY: "1"
+    depends_on:
+      umami-database:
+        condition: service_healthy
+    init: true
+    ports:
+      - "127.0.0.1:${UMAMI_PORT:?set UMAMI_PORT in .env}:3000"
+    healthcheck:
+      test: ["CMD-SHELL", "curl --fail --silent http://localhost:3000/api/heartbeat"]
+      interval: 10s
+      timeout: 5s
+      retries: 12
+    mem_limit: 512m
+    restart: unless-stopped
+
+  umami-database:
+    image: postgres:17-alpine
+    environment:
+      POSTGRES_DB: umami
+      POSTGRES_USER: umami
+      POSTGRES_PASSWORD: ${UMAMI_DATABASE_PASSWORD}
+    volumes:
+      - umami:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready --username umami --dbname umami"]
+      interval: 5s
+      timeout: 5s
+      retries: 12
+    mem_limit: 256m
+    restart: unless-stopped
+
+volumes:
+  bugsink:
+  umami:

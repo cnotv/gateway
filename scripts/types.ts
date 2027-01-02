@@ -28,3 +28,18 @@ export type Badge = {
   color: string
   cacheSeconds: number
 }
+
+export type ErrorFrame = { file: string; line: number; isProjectCode: boolean }
+
+export type ErrorProject = { id: string; repository: string }
+
+export type ErrorReference = { id: string; shortId: string; type: string; message: string }
+
+export type LiveError = ErrorReference & {
+  /** From the place that failed to the outermost call. */
+  frames: ErrorFrame[]
+  isUnhandled: boolean
+  environment: string
+}
+
+export type ReportedError = { number: number; errorId: string; isOpen: boolean; isWaitingForCopilot: boolean }
