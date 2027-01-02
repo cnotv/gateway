@@ -73,6 +73,26 @@ jobs:
           persist-credentials: false
       - run: .gateway/scripts/secrets.sh lint .github/workflows
 
+  # Claude Code refuses these before a commit, but only where agent-base's plugin is loaded. The same
+  # script checks here what came another way.
+  leaks:
+    if: github.event_name == 'pull_request'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          repository: cnotv/agent-base
+          ref: main
+          path: .agent-base
+          persist-credentials: false
+      - name: Look for secrets and server addresses in the commits
+        run: sh .agent-base/plugins/workflow/scripts/block-leaks.sh "origin/$GITHUB_BASE_REF..HEAD"
+
   # It reads the lock file only, so nothing is installed. Development tools are left out: they
   # never reach a visitor, and their warnings would bury the ones that matter.
   audit:
