@@ -10,3 +10,4 @@ found it. Extend a page that fits, or add one and list it below.
 | --- | --- |
 | [Before and after](journey/before-after.md) | How a preview shows the live site next to the pull request, and how to test it |
 | [Updating the preview server](journey/preview-server-update.md) | How a merge reaches Dokku on the server, and how it goes back |
+| [Deploying through Tailscale](journey/deploy-through-tailscale.md) | How a deploy reaches a server whose SSH port is closed, and why on a second port |

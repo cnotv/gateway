@@ -3,6 +3,8 @@
 # This list is the only place to change a name: the script and the shared checks both read it.
 #
 #   secrets.sh <user@server> [-i key] [project...]   sets what is missing, removes what is outdated
+#   secrets.sh private <user@server> [-i key] [project...]
+#                                                    lets deploys reach the server through Tailscale only
 #   secrets.sh report [project...]                   prints which names each project has, never a value
 #   secrets.sh lint [folder]                         fails when a workflow uses any other name
 #
@@ -13,7 +15,8 @@ set -euo pipefail
 exec 3<&0
 
 SERVER_NAMES='DEPLOY_HOST DEPLOY_PORT DEPLOY_USERNAME DEPLOY_SSH_KEY DEPLOY_KNOWN_HOSTS'
-PREVIEW_NAMES='PREVIEW_HOST PREVIEW_PORT PREVIEW_SSH_KEY PREVIEW_KNOWN_HOSTS TAILSCALE_CLIENT_ID'
+PREVIEW_NAMES='PREVIEW_HOST PREVIEW_PORT PREVIEW_SSH_KEY PREVIEW_KNOWN_HOSTS'
+NETWORK_NAMES='TAILSCALE_CLIENT_ID'
 OUTDATED_PATTERN='(HETZNER|SERVER)_(HOST|PORT|USERNAME|SSH_KEY|KNOWN_HOSTS|TARGET_DIR)'
 
 stop() {
@@ -83,14 +86,14 @@ is_server_secret() {
 }
 
 # This repository deploys the preview server itself and has no previews. A project that never deploys
-# to the server only needs the names for previews.
+# to the server only needs the names for previews. Both go through Tailscale.
 names_for() {
   if [[ $1 == gateway ]]; then
-    echo "$SERVER_NAMES DEPLOY_DIRECTORY"
+    echo "$SERVER_NAMES DEPLOY_DIRECTORY $NETWORK_NAMES"
   elif grep -qE "^($OUTDATED_PATTERN|DEPLOY_[A-Z_]+)$" <<< "$2"; then
-    echo "$SERVER_NAMES DEPLOY_DIRECTORY $PREVIEW_NAMES"
+    echo "$SERVER_NAMES DEPLOY_DIRECTORY $PREVIEW_NAMES $NETWORK_NAMES"
   else
-    echo "$PREVIEW_NAMES"
+    echo "$PREVIEW_NAMES $NETWORK_NAMES"
   fi
 }
 
@@ -163,14 +166,29 @@ check_key() {
   [[ $1 == *'PRIVATE KEY'* ]] || stop 'That is not a private key'
 }
 
+# Tailscale's own SSH may answer on port 22 of its address, and it knows no keys. So the server's SSH is
+# offered there on a second port, which the internet does not reach.
+collect_address() {
+  local offered host_key
+  DEPLOY_HOST=$(on_server 'tailscale ip -4' | head -n 1)
+  [[ -n $DEPLOY_HOST ]] || stop 'Found no Tailscale address on the server'
+  DEPLOY_PORT=$(ask 'Port for deploys on the Tailscale address' 2222)
+  [[ $DEPLOY_PORT =~ ^[1-9][0-9]*$ && $DEPLOY_PORT != 22 ]] || stop 'That has to be a port other than 22'
+  offered=$(on_server 'tailscale serve status --json' | tr -d ' \n')
+  if [[ $offered != *"\"$DEPLOY_PORT\":{\"TCPForward\":\"127.0.0.1:$server_port\""* ]]; then
+    [[ $offered != *"\"$DEPLOY_PORT\":{"* ]] || stop "The server already offers something else on port $DEPLOY_PORT"
+    on_server "tailscale serve --bg --tcp=$DEPLOY_PORT tcp://127.0.0.1:$server_port" > /dev/null
+  fi
+  host_key=$(on_server "cut -d' ' -f1,2 /etc/ssh/ssh_host_ed25519_key.pub")
+  [[ -n $host_key && $(ssh-keyscan -t ed25519 -p "$DEPLOY_PORT" "$DEPLOY_HOST" 2> /dev/null | cut -d' ' -f2,3) == "$host_key" ]] ||
+    stop "The server does not answer on port $DEPLOY_PORT of its Tailscale address. Is this machine on the same network? Nothing was changed on GitHub."
+  DEPLOY_KNOWN_HOSTS=$(known_host "$DEPLOY_HOST" "$DEPLOY_PORT" "$host_key")
+}
+
 collect_deploy() {
   local path
-  DEPLOY_HOST=$(ask "The server's public address" "$server_host")
-  # GitHub cannot reach an address that only exists inside Tailscale.
-  [[ ! $DEPLOY_HOST =~ ^100\.(6[4-9]|[7-9][0-9]|1[01][0-9]|12[0-7])\. ]] || stop 'That is a Tailscale address. Deploys need the public one.'
-  DEPLOY_PORT=$server_port
+  collect_address
   DEPLOY_USERNAME=$server_user
-  DEPLOY_KNOWN_HOSTS=$(known_host "$DEPLOY_HOST" "$DEPLOY_PORT" "$(on_server "cut -d' ' -f1,2 /etc/ssh/ssh_host_ed25519_key.pub")")
   path=$(ask 'Path on this machine of the private key GitHub deploys with (Enter makes a new one and lets it into the server)')
   if [[ -z $path ]]; then
     path=$work/deploy
@@ -198,6 +216,9 @@ collect_preview() {
   path=$(ask "Path on the server of the private key Dokku knows as github")
   PREVIEW_SSH_KEY=$(on_server "cat '$path'")
   check_key "$PREVIEW_SSH_KEY"
+}
+
+collect_network() {
   TAILSCALE_CLIENT_ID=$(ask 'Client ID of the GitHub credential in Tailscale')
   [[ -n $TAILSCALE_CLIENT_ID ]] || stop 'The client ID is needed'
 }
@@ -226,6 +247,45 @@ is_used() {
   return 1
 }
 
+# Shows what is going to be set, and sets it after a yes. Each line names a project and a secret.
+set_secrets() {
+  local plan=${1%$'\n'} project name
+  echo
+  echo 'This sets:'
+  awk '{ names[$1] = names[$1] " " $2; if (!seen[$1]++) order[++count] = $1 } END { for (i = 1; i <= count; i++) print "  " order[i] ":" names[order[i]] }' <<< "$plan"
+  [[ $(ask 'Type yes to go on') == yes ]] || stop 'Nothing was changed on GitHub.'
+  while read -r project name; do
+    if [[ $name == DEPLOY_DIRECTORY ]]; then
+      [[ -f $work/$project.directory ]] || continue
+      gh secret set "$name" --repo "$owner/$project" < "$work/$project.directory"
+    else
+      # Through standard input, so that no value shows in the list of running programs.
+      printf '%s' "${!name}" | gh secret set "$name" --repo "$owner/$project"
+    fi
+  done <<< "$plan"
+}
+
+# The key, the user and the folder stay. Only the way to the server changes.
+make_private() {
+  local project names name plan=''
+  for project in $projects; do
+    names=$(secrets_of "$project")
+    is_complete "$names" "$SERVER_NAMES" || continue
+    for name in DEPLOY_HOST DEPLOY_PORT DEPLOY_KNOWN_HOSTS; do
+      plan="$plan$project $name
+"
+    done
+    contains "$names" TAILSCALE_CLIENT_ID || plan="$plan$project TAILSCALE_CLIENT_ID
+"
+  done
+  [[ -n $plan ]] || stop 'None of these projects deploys to the server yet'
+  read_target
+  collect_address
+  if grep -q ' TAILSCALE_CLIENT_ID$' <<< "$plan"; then collect_network; fi
+  set_secrets "$plan"
+  echo "Done. Let tag:ci reach port $DEPLOY_PORT in Tailscale, and deploy once before you close the public port."
+}
+
 update() {
   local project names wanted group name folder plan='' kept=''
   work=$(mktemp -d)
@@ -236,7 +296,7 @@ update() {
     names=$(secrets_of "$project")
     wanted=$(names_for "$project" "$names")
     # A key, its address and its host line belong together, so they are only ever set together.
-    for group in "$SERVER_NAMES" DEPLOY_DIRECTORY "$PREVIEW_NAMES"; do
+    for group in "$SERVER_NAMES" DEPLOY_DIRECTORY "$PREVIEW_NAMES" "$NETWORK_NAMES"; do
       [[ $wanted == *"$group"* ]] || continue
       is_complete "$names" "$group" && continue
       for name in $group; do
@@ -250,6 +310,7 @@ update() {
     read_target
     if grep -q ' DEPLOY_HOST$' <<< "$plan"; then collect_deploy; fi
     if grep -q ' PREVIEW_HOST$' <<< "$plan"; then collect_preview; fi
+    if grep -q ' TAILSCALE_CLIENT_ID$' <<< "$plan"; then collect_network; fi
     containers=$(on_server "docker ps --all --format '{{.Image}}\t{{.Label \"com.docker.compose.project.working_dir\"}}'")
     echo
     while read -r project name; do
@@ -263,19 +324,7 @@ update() {
         printf '%s' "$folder" > "$work/$project.directory"
       fi
     done <<< "${plan%$'\n'}"
-    echo
-    echo 'This sets:'
-    awk '{ names[$1] = names[$1] " " $2; if (!seen[$1]++) order[++count] = $1 } END { for (i = 1; i <= count; i++) print "  " order[i] ":" names[order[i]] }' <<< "${plan%$'\n'}"
-    [[ $(ask 'Type yes to go on') == yes ]] || stop 'Nothing was changed on GitHub.'
-    while read -r project name; do
-      if [[ $name == DEPLOY_DIRECTORY ]]; then
-        [[ -f $work/$project.directory ]] || continue
-        gh secret set "$name" --repo "$owner/$project" < "$work/$project.directory"
-      else
-        # Through standard input, so that no value shows in the list of running programs.
-        printf '%s' "${!name}" | gh secret set "$name" --repo "$owner/$project"
-      fi
-    done <<< "${plan%$'\n'}"
+    set_secrets "$plan"
   fi
 
   for project in $projects; do
@@ -309,10 +358,15 @@ case ${1:-} in
     report
     ;;
   '' | -*)
-    stop 'Usage: secrets.sh <user@server> [-i key] | report | lint'
+    stop 'Usage: secrets.sh [private] <user@server> [-i key] | report | lint'
     ;;
   *)
-    target=$1
+    action=update
+    if [[ $1 == private ]]; then
+      action=make_private
+      shift
+    fi
+    target=${1:?The server is missing, such as user@server}
     shift
     identity=()
     if [[ ${1:-} == -i ]]; then
@@ -320,6 +374,6 @@ case ${1:-} in
       shift 2
     fi
     find_projects "$@"
-    update
+    "$action"
     ;;
 esac

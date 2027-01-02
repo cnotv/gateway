@@ -59,7 +59,7 @@ on:
         description: The server's line from ssh-keyscan. Without it any server at that address is trusted.
         required: false
       tailscale-client-id:
-        description: Reaches the preview server through Tailscale. Without it, directly.
+        description: Reaches a server whose address is on Tailscale. A public one is reached directly.
         required: false
       settings:
         description: The preview's environment, one NAME=value per line. Test values only.

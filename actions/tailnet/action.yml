@@ -2,7 +2,7 @@
 # until the job ends. GitHub's own token proves which workflow asks, so there is no key to store.
 # The job needs the permission id-token: write.
 name: Join the private network
-description: Connects the runner to Tailscale. Without a client it does nothing.
+description: Connects the runner to Tailscale. It does nothing for an address that is not on Tailscale.
 
 inputs:
   client-id:
@@ -16,7 +16,21 @@ inputs:
 runs:
   using: composite
   steps:
-    - if: inputs.client-id != ''
+    - name: See whether the address is on Tailscale
+      id: address
+      shell: bash
+      env:
+        HOST: ${{ inputs.host }}
+        HAS_CLIENT: ${{ inputs.client-id != '' }}
+      run: |
+        # The range that Tailscale gives its addresses from.
+        [[ $HOST =~ ^100\.(6[4-9]|[7-9][0-9]|1[01][0-9]|12[0-7])\. ]] || exit 0
+        if [[ $HAS_CLIENT != true ]]; then
+          echo '::error::The server is only reachable through Tailscale, and the secret tailscale-client-id is not set.'
+          exit 1
+        fi
+        echo 'private=true' >> "$GITHUB_OUTPUT"
+    - if: steps.address.outputs.private == 'true'
       uses: tailscale/github-action@064b10558093f38325e838ddea35486bdc6b1d5c # v4.4.0
       with:
         oauth-client-id: ${{ inputs.client-id }}

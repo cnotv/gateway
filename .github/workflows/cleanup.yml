@@ -30,7 +30,7 @@ on:
       preview-known-hosts:
         required: false
       tailscale-client-id:
-        description: Reaches the preview server through Tailscale. Without it, directly.
+        description: Reaches a server whose address is on Tailscale. A public one is reached directly.
         required: false
 
 jobs:

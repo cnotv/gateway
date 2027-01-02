@@ -84,7 +84,7 @@ on:
       preview-known-hosts:
         required: false
       tailscale-client-id:
-        description: Reaches the preview server through Tailscale. Without it, directly.
+        description: Reaches a server whose address is on Tailscale. A public one is reached directly.
         required: false
 
 jobs:
@@ -147,6 +147,7 @@ jobs:
     permissions:
       contents: read
       deployments: write
+      id-token: write
       packages: write
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -159,6 +160,11 @@ jobs:
           ref: ${{ job.workflow_sha }}
           path: .gateway
           persist-credentials: false
+      - name: Join the private network
+        uses: ./.gateway/actions/tailnet
+        with:
+          client-id: ${{ secrets.tailscale-client-id }}
+          host: ${{ secrets.host }}
       - name: Name the image
         id: name
         run: echo "image=ghcr.io/${GITHUB_REPOSITORY,,}" >> "$GITHUB_OUTPUT"
