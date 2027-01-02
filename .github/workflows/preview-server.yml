@@ -13,6 +13,8 @@ on:
 
 permissions:
   contents: read
+  # Signs in to Tailscale, when the server's address is there.
+  id-token: write
 
 # A second update waits instead of stopping the first one half way through.
 concurrency:
@@ -34,6 +36,11 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+      - name: Join the private network
+        uses: ./actions/tailnet
+        with:
+          client-id: ${{ secrets.TAILSCALE_CLIENT_ID }}
+          host: ${{ secrets.DEPLOY_HOST }}
       - name: Update Dokku, and go back if it does not start
         env:
           DEPLOY_HOST: ${{ secrets.DEPLOY_HOST }}

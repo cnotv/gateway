@@ -31,10 +31,11 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      # actionlint does not read actions. Without a client this one only has to load.
+      # actionlint does not read actions. For a public address this one must not join anything.
       - uses: ./actions/tailnet
         with:
-          host: ''
+          client-id: none
+          host: 203.0.113.5
       - run: go install github.com/rhysd/actionlint/cmd/actionlint@v1.7.9
       - run: ~/go/bin/actionlint
       # The examples call a test.yml that only the projects have.

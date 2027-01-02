@@ -31,10 +31,12 @@ SCRIPT
 cat > "$fixture/bin/ssh" <<'SCRIPT'
 #!/usr/bin/env bash
 case "$*" in
-  '-G '*) printf 'hostname 203.0.113.5\nport 2222\nuser deployer\n' ;;
+  '-G '*) printf 'hostname 203.0.113.5\nport 22\nuser deployer\n' ;;
   *authorized_keys*) echo added >> "$fixture/keys" ;;
   *ssh_host_ed25519*) echo 'ssh-ed25519 SERVERKEY' ;;
   *'tailscale ip'*) echo 100.64.0.1 ;;
+  *'serve status'*) cat "$fixture/serve" ;;
+  *'serve --bg --tcp=2222 tcp://127.0.0.1:22') echo '{ "TCP": { "2222": { "TCPForward": "127.0.0.1:22" } } }' > "$fixture/serve" ;;
   *'docker port'*) echo 127.0.0.1:2200 ;;
   *ssh-keyscan*) echo '[127.0.0.1]:2200 ssh-ed25519 DOKKUKEY' ;;
   *"cat '/keys/github'"*) echo '-----BEGIN OPENSSH PRIVATE KEY----- preview' ;;
@@ -43,6 +45,9 @@ case "$*" in
   *) echo "unexpected: $*" >&2; exit 1 ;;
 esac
 SCRIPT
+printf '#!/usr/bin/env bash\necho "[$5]:$4 ssh-ed25519 $(cat "$fixture/answers")"\n' > "$fixture/bin/ssh-keyscan"
+echo SERVERKEY > "$fixture/answers"
+echo '{}' > "$fixture/serve"
 printf '#!/usr/bin/env bash\ncat > "$fixture/clipboard"\n' > "$fixture/bin/pbcopy"
 chmod +x "$fixture"/bin/*
 export PATH="$fixture/bin:$PATH" HOME="$fixture/home"
@@ -70,8 +75,8 @@ expect 'nothing is set without a yes' 'Nothing was changed on GitHub.' \
 expect 'so the secret is still missing' no "$(has old-app secrets/DEPLOY_HOST)"
 
 output=$(printf '\n\n/keys/github\nclient\nyes\n' | scripts/secrets.sh deployer@server 2>&1)
-expect 'the address comes from the server' 203.0.113.5 "$(value old-app DEPLOY_HOST)"
-expect 'the host line names the port' '[203.0.113.5]:2222 ssh-ed25519 SERVERKEY' "$(value old-app DEPLOY_KNOWN_HOSTS)"
+expect 'the address is the one on Tailscale' 100.64.0.1 "$(value old-app DEPLOY_HOST)"
+expect 'the host line names the port' '[100.64.0.1]:2222 ssh-ed25519 SERVERKEY' "$(value old-app DEPLOY_KNOWN_HOSTS)"
 expect 'the folder is the one of the running app' /srv/old-app "$(value old-app DEPLOY_DIRECTORY)"
 expect 'a new key is a private key' 1 "$(grep -c 'BEGIN OPENSSH PRIVATE KEY' "$fixture/github/old-app/secrets/DEPLOY_SSH_KEY")"
 expect 'the preview host line names the Tailscale address' '[100.64.0.1]:2200 ssh-ed25519 DOKKUKEY' "$(value old-app PREVIEW_KNOWN_HOSTS)"
@@ -93,10 +98,27 @@ expect 'the second run asks nothing and removes the rest' no "$(has old-app secr
 expect 'the report says so, and is copied' 'old-app: all set' "$(head -n 1 "$fixture/clipboard")"
 
 project gateway ''
-printf '\n\nyes\n' | scripts/secrets.sh deployer@server gateway > /dev/null 2>&1
+printf '\n\nclient\nyes\n' | scripts/secrets.sh deployer@server gateway > /dev/null 2>&1
 expect 'this repository gets the folder of the preview server' /srv/gateway/server/dokku "$(value gateway DEPLOY_DIRECTORY)"
-expect 'with its address' 203.0.113.5 "$(value gateway DEPLOY_HOST)"
+expect 'with its address' 100.64.0.1 "$(value gateway DEPLOY_HOST)"
+expect 'and the way into the private network' client "$(value gateway TAILSCALE_CLIENT_ID)"
 expect 'and no secret for previews' no "$(has gateway secrets/PREVIEW_HOST)"
+
+project public "$server"
+project also-public "$server $preview"
+private() { printf '%b' "$1" | scripts/secrets.sh private deployer@server "${@:2}" 2>&1; }
+echo OTHERKEY > "$fixture/answers"
+expect 'a server that answers with another key is refused' 1 "$(private '\n' public | grep -c 'Nothing was changed on GitHub')"
+echo SERVERKEY > "$fixture/answers"
+echo '{"TCP":{"2222":{"TCPForward":"127.0.0.1:80"}}}' > "$fixture/serve"
+expect 'a port that offers something else is kept' 1 "$(private '\n' public | grep -c 'already offers something else')"
+echo '{}' > "$fixture/serve"
+private '\nclient\nyes\n' public also-public previews-only > /dev/null
+expect 'deploys move to the private address' '100.64.0.1 2222' "$(value public DEPLOY_HOST) $(value also-public DEPLOY_PORT)"
+expect 'with the host line that fits' '[100.64.0.1]:2222 ssh-ed25519 SERVERKEY' "$(value public DEPLOY_KNOWN_HOSTS)"
+expect 'the key and the folder stay' 'old old' "$(value public DEPLOY_SSH_KEY) $(value public DEPLOY_DIRECTORY)"
+expect 'a missing client is added and another is kept' 'client old' "$(value public TAILSCALE_CLIENT_ID) $(value also-public TAILSCALE_CLIENT_ID)"
+expect 'a project that does not deploy is left alone' no "$(has previews-only secrets/DEPLOY_HOST)"
 
 workflow=$fixture/lint
 mkdir "$workflow"

@@ -50,7 +50,8 @@ the top of [`scripts/secrets.sh`](scripts/secrets.sh), so a name changes there a
 | For | Names |
 | --- | --- |
 | Deploys | `DEPLOY_HOST`, `DEPLOY_PORT`, `DEPLOY_USERNAME`, `DEPLOY_SSH_KEY`, `DEPLOY_KNOWN_HOSTS`, `DEPLOY_DIRECTORY` |
-| Previews | `PREVIEW_HOST`, `PREVIEW_PORT`, `PREVIEW_SSH_KEY`, `PREVIEW_KNOWN_HOSTS`, `TAILSCALE_CLIENT_ID` |
+| Previews | `PREVIEW_HOST`, `PREVIEW_PORT`, `PREVIEW_SSH_KEY`, `PREVIEW_KNOWN_HOSTS` |
+| Both | `TAILSCALE_CLIENT_ID` |
 
 One command sets what is missing in all your projects. It reads the values from the server, asks for the
 few it cannot find, and shows the list before it changes anything on GitHub:
@@ -126,7 +127,8 @@ scripts/secrets.sh user@server gateway
 
 ### Through Tailscale
 
-The jobs join your Tailscale network for a few minutes, so the SSH port stays closed to the internet.
+The jobs join your Tailscale network for a few minutes, so no SSH port has to be open to the internet. That
+counts for deploys as well as previews: a job joins whenever the address it gets is a Tailscale one.
 
 1. On the server, set `PREVIEW_SSH_PORT=127.0.0.1:2200` in `.env`, then offer it to your own network:
 
@@ -134,7 +136,7 @@ The jobs join your Tailscale network for a few minutes, so the SSH port stays cl
    tailscale serve --bg --tcp=2200 tcp://127.0.0.1:2200
    ```
 
-2. In Tailscale's access controls, let `tag:ci` reach that port and nothing else. Its default rule lets
+2. In Tailscale's access controls, let `tag:ci` reach that port and the one for deploys, 2222, and nothing else. Its default rule lets
    every device reach every other, so that one has to be limited to your own:
 
    ```json
@@ -142,10 +144,10 @@ The jobs join your Tailscale network for a few minutes, so the SSH port stays cl
    "hosts": { "previews": "100.64.0.1" },
    "grants": [
      { "src": ["autogroup:member"], "dst": ["*"], "ip": ["*"] },
-     { "src": ["tag:ci"], "dst": ["previews"], "ip": ["tcp:2200"] }
+     { "src": ["tag:ci"], "dst": ["previews"], "ip": ["tcp:2200", "tcp:2222"] }
    ],
    "tests": [
-     { "src": "tag:ci", "accept": ["previews:2200"], "deny": ["previews:22"] }
+     { "src": "tag:ci", "accept": ["previews:2200", "previews:2222"], "deny": ["previews:22"] }
    ]
    ```
 
@@ -160,6 +162,22 @@ The jobs join your Tailscale network for a few minutes, so the SSH port stays cl
 
 4. In each project, set the secret `TAILSCALE_CLIENT_ID` to its client ID, and `PREVIEW_HOST` to the
    server's Tailscale address. The workflow that calls these needs `id-token: write`, as in the examples.
+
+### Close the public SSH port
+
+Projects that still deploy to the public address move with one command, from a computer that is on the
+Tailscale network. It offers the server's SSH there on port 2222 and changes the address in every project. The
+keys stay as they are:
+
+```bash
+bash <(curl -fsSL https://raw.githubusercontent.com/cnotv/gateway/main/scripts/secrets.sh) private user@server
+```
+
+1. Let `tag:ci` reach port 2222, as in the access controls above.
+2. Run the command.
+3. Deploy each project once, and sign in to the server through Tailscale yourself.
+4. Only then close the port in the firewall. Your hosting company's web console still gets you in if Tailscale
+   ever does not.
 
 ## What the public can see
 
