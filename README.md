@@ -10,6 +10,7 @@ cleanup. One copy, so a fix here reaches every project.
 | [`deploy.yml`](.github/workflows/deploy.yml) | Builds the image, starts it on the server, checks the site, goes back if it fails, then cleans up |
 | [`lighthouse.yml`](.github/workflows/lighthouse.yml) | Scores any address, with optional minimum scores and README badges |
 | [`cleanup.yml`](.github/workflows/cleanup.yml) | Deletes forgotten previews and old images. `deploy.yml` already calls it |
+| [`error-issues.yml`](.github/workflows/error-issues.yml) | Runs here for all projects: turns each new error of a live site into an issue and lets Copilot fix it |
 | [`image.yml`](.github/workflows/image.yml) | Builds and pushes the Docker image. `deploy.yml` already calls it |
 
 This repository is public, because GitHub does not let a public repository call workflows from a
@@ -192,6 +193,69 @@ bash <(curl -fsSL https://raw.githubusercontent.com/cnotv/gateway/main/scripts/s
 4. Only then close the port in the firewall. Your hosting company's web console still gets you in if Tailscale
    ever does not.
 
+## Visits and errors
+
+[`server/insights`](server/insights) runs two tools for all projects on your own server, without a limit on
+projects: [Umami](https://umami.is) counts visits, and [Bugsink](https://www.bugsink.com) collects errors. Sites
+report to Bugsink with Sentry's own packages.
+
+Every half hour, [`error-issues.yml`](.github/workflows/error-issues.yml) looks for unhandled errors that Bugsink
+saw for the first time on a live site. Each one becomes an issue in the project's repository, and Copilot
+opens a pull request for it. Nothing is merged by itself.
+
+### What the internet reaches
+
+Only the two addresses that visitors' browsers send visits and errors to, and the script that counts visits.
+[`public.conf`](server/insights/public.conf) lists them. The sign-in pages and reports answer on Tailscale alone.
+
+### Set them up
+
+1. On the server, in `server/insights`, copy `.env.example` to `.env` and fill it in. Then start both, and
+   offer the private ports to your own Tailscale network:
+
+   ```bash
+   docker compose up --detach --wait
+   tailscale serve --bg --tcp=8011 tcp://127.0.0.1:8011
+   tailscale serve --bg --tcp=8012 tcp://127.0.0.1:8012
+   ```
+
+2. In the reverse proxy, send one domain, such as `insights.example.com`, to `PUBLIC_PORT`, with a certificate.
+3. Open both on the server's Tailscale address, Bugsink on port 8011 and Umami on 8012. Umami starts with
+   the user `admin` and the password `umami`, so change that.
+4. In Tailscale's access controls, let `tag:ci` reach Bugsink as well: `"ip": ["tcp:2200", "tcp:2222", "tcp:8011"]`.
+5. In Bugsink, make a token that can read projects, issues and events. Set these secrets in this repository:
+
+   | Secret | Value |
+   | --- | --- |
+   | `BUGSINK_URL` | Bugsink's private address, such as `http://100.64.0.1:8011` |
+   | `BUGSINK_TOKEN` | The token from Bugsink |
+   | `TAILSCALE_CLIENT_ID` | The same as for the [previews](#through-tailscale) |
+   | `COPILOT_TOKEN` | A fine-grained GitHub token for your repositories, with read and write for Actions, Contents, Issues and Pull requests |
+
+Without these secrets the workflow does nothing.
+
+### Add a project
+
+Create it in Bugsink with the address of its GitHub repository, and in Umami with its domain. No workflow or
+secret for the issues goes into the project. The site itself needs:
+
+- **The DSN from Bugsink, with the public domain** in place of the private address:
+  `https://<key>@insights.example.com/<number>`.
+- **Umami's script,** `https://insights.example.com/script.js`, with the website ID.
+  `data-performance="true"` adds how fast the pages load.
+
+To see the lines of the source instead of the minified file, let Sentry's build plugin upload the source maps
+to Bugsink: set its `url` to Bugsink's private address, `project` to the project's name there, and `org` to any
+word. The build has to run on the Tailscale network for that.
+
+### Good to know
+
+- **At most 5 of these issues are open at once in a project,** so a flood of errors cannot use up Copilot. Later
+  ones wait until one is closed. An error that waits longer than a day stays in Bugsink only.
+- **Only the environment `production` counts.**
+- **Copilot's pull requests get no preview,** and GitHub may ask you to approve their checks.
+- **The issues are as public as the repository.** What they hold and why is in [its own page](docs/journey/insights.md).
+
 ## What the public can see
 
 In a public repository anyone can read the logs of GitHub Actions. The scripts print only whether
@@ -228,6 +292,7 @@ npm run typecheck
 npm test
 tests/deploy.test.sh   # real SSH and containers; needs Docker and sshd
 tests/dokku.test.sh    # a real Dokku and its previews; needs Docker
+tests/insights.test.sh # the real Umami and Bugsink; needs Docker
 tests/dokku-update.test.sh  # updates the preview server; needs Docker and sshd
 ```
 

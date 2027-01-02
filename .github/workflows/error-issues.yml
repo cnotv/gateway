@@ -1,0 +1,58 @@
+# Turns each new unhandled error of a live site into an issue in that project's repository, and
+# assigns Copilot to it. It runs here for all projects, so none of them needs a workflow or a secret.
+name: Error issues
+
+on:
+  schedule:
+    # Not on the hour, when GitHub starts scheduled runs late.
+    - cron: '12,42 * * * *'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  # Signs in to Tailscale, because Bugsink is not open to the internet.
+  id-token: write
+
+# Two runs at once would both miss the other's issue and create it twice.
+concurrency:
+  group: error-issues
+  cancel-in-progress: false
+
+jobs:
+  error-issues:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    env:
+      BUGSINK_URL: ${{ secrets.BUGSINK_URL }}
+    steps:
+      - if: env.BUGSINK_URL == ''
+        run: echo 'BUGSINK_URL is not set, so there is nothing to check.'
+      - if: env.BUGSINK_URL != ''
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - if: env.BUGSINK_URL != ''
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: '24'
+      - name: Find the address to reach
+        if: env.BUGSINK_URL != ''
+        id: bugsink
+        run: |
+          host=$(node --print 'new URL(process.env.BUGSINK_URL).hostname')
+          echo "::add-mask::$host"
+          echo "host=$host" >> "$GITHUB_OUTPUT"
+      - name: Join the private network
+        if: env.BUGSINK_URL != ''
+        uses: ./actions/tailnet
+        with:
+          client-id: ${{ secrets.TAILSCALE_CLIENT_ID }}
+          host: ${{ steps.bugsink.outputs.host }}
+      - name: Create issues for new errors
+        if: env.BUGSINK_URL != ''
+        env:
+          BUGSINK_TOKEN: ${{ secrets.BUGSINK_TOKEN }}
+          COPILOT_TOKEN: ${{ secrets.COPILOT_TOKEN }}
+          PERIOD_HOURS: '24'
+          MOST_OPEN_ISSUES: '5'
+        run: node scripts/error-issues.ts

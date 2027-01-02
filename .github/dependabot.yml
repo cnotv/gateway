@@ -11,3 +11,7 @@ updates:
     directory: /server/dokku
     schedule:
       interval: weekly
+  - package-ecosystem: docker-compose
+    directory: /server/insights
+    schedule:
+      interval: weekly
