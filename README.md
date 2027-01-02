@@ -5,7 +5,7 @@ cleanup. One copy, so a fix here reaches every project.
 
 | Workflow | What it does |
 | --- | --- |
-| [`checks.yml`](.github/workflows/checks.yml) | Runs a project's lint, tests and build side by side, audits its dependencies, and asks for a rebase when the branch is behind |
+| [`checks.yml`](.github/workflows/checks.yml) | Runs a project's lint, tests and build side by side, audits its dependencies, looks for leaked secrets, and asks for a rebase when the branch is behind |
 | [`preview.yml`](.github/workflows/preview.yml) | Gives each pull request a public link through [Dokku](https://dokku.com), scores it, and deletes it when it closes |
 | [`deploy.yml`](.github/workflows/deploy.yml) | Builds the image, starts it on the server, checks the site, goes back if it fails, then cleans up |
 | [`lighthouse.yml`](.github/workflows/lighthouse.yml) | Scores any address, with optional minimum scores and README badges |
@@ -71,6 +71,19 @@ critical. Development tools are left out. A new warning can stop a pull request 
 
 - **Fix it** by updating the package, or with an `overrides` entry when another package holds it back.
 - **A project with many to fix** can start with `audit-level: critical`, or `none`, and tighten it later.
+
+## Leaks
+
+`checks.yml` also fails when a commit of the pull request carries a secret, or a public or Tailscale IP
+address. It names the file and the line, never the value. It looks at each commit, so taking the value out in a
+later one is not enough.
+
+- **A real secret** is public from the moment it was pushed: replace it first, then take it out of the branch.
+- **An example** uses an address reserved for that, such as `203.0.113.5`.
+- **A harmless value** it takes for a secret may get a `gitleaks:allow` comment on its line.
+
+The check itself belongs to [agent-base](https://github.com/cnotv/agent-base), where Claude Code runs it before
+every commit and push. It does not find ports and domains.
 
 ## Previews
 
